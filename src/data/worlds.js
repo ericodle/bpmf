@@ -63,6 +63,7 @@ export const ZONES = [
     teaches: ['ㄅ', 'ㄆ', 'ㄇ', 'ㄈ', 'ㄚ'],
     tones: [1, 4],
     palette: 'harbor',
+    foeTint: { body: '#7f8fa6', dark: '#4b586b' },
     base: '_',
     openCutscene: 'zone1_open',
     closeCutscene: 'zone1_close',
@@ -117,6 +118,7 @@ export const ZONES = [
     teaches: ['ㄉ', 'ㄊ', 'ㄋ', 'ㄌ', 'ㄛ', 'ㄜ'],
     tones: [2, 3],
     palette: 'terrace',
+    foeTint: { body: '#8a7a5c', dark: '#5b4d3a' },
     base: ',',
     openCutscene: 'zone2_open',
     closeCutscene: 'zone2_close',
@@ -172,6 +174,7 @@ export const ZONES = [
     teaches: ['ㄍ', 'ㄎ', 'ㄏ', 'ㄞ', 'ㄟ'],
     tones: [5],
     palette: 'kiln',
+    foeTint: { body: '#b5744a', dark: '#7a4726' },
     base: '.',
     openCutscene: 'zone3_open',
     closeCutscene: 'zone3_close',
@@ -225,6 +228,7 @@ export const ZONES = [
     teaches: ['ㄐ', 'ㄑ', 'ㄒ', 'ㄧ'],
     tones: [],
     palette: 'pagoda',
+    foeTint: { body: '#6fae5a', dark: '#3f7a3c' },
     base: '.',
     openCutscene: 'zone4_open',
     closeCutscene: 'zone4_close',
@@ -276,6 +280,7 @@ export const ZONES = [
     teaches: ['ㄓ', 'ㄔ', 'ㄕ', 'ㄖ', 'ㄠ', 'ㄡ'],
     tones: [],
     palette: 'ruins',
+    foeTint: { body: '#9a9280', dark: '#605a4c' },
     base: '.',
     openCutscene: 'zone5_open',
     closeCutscene: 'zone5_close',
@@ -329,6 +334,7 @@ export const ZONES = [
     teaches: ['ㄗ', 'ㄘ', 'ㄙ', 'ㄢ', 'ㄣ'],
     tones: [],
     palette: 'salt',
+    foeTint: { body: '#7fc4c4', dark: '#4a8a8a' },
     base: '_',
     openCutscene: 'zone6_open',
     closeCutscene: 'zone6_close',
@@ -381,6 +387,7 @@ export const ZONES = [
     teaches: ['ㄤ', 'ㄥ', 'ㄦ', 'ㄨ'],
     tones: [],
     palette: 'heights',
+    foeTint: { body: '#8a93a8', dark: '#565e72' },
     base: '.',
     openCutscene: 'zone7_open',
     closeCutscene: 'zone7_close',
@@ -432,6 +439,7 @@ export const ZONES = [
     teaches: ['ㄩ', 'ㄝ'],
     tones: [],
     palette: 'cistern',
+    foeTint: { body: '#6b7fc4', dark: '#3d4d8a' },
     base: '.',
     openCutscene: 'zone8_open',
     closeCutscene: 'zone8_close',
@@ -483,6 +491,7 @@ export const ZONES = [
     // The Temple hands out nothing: it drills the five tones you already carry.
     drills: [1, 2, 3, 4, 5],
     palette: 'temple',
+    foeTint: { body: '#c2a878', dark: '#8a7448' },
     base: '.',
     openCutscene: 'zone9_open',
     closeCutscene: 'zone9_close',
@@ -533,6 +542,7 @@ export const ZONES = [
     teaches: [],
     tones: [],
     palette: 'lexicon',
+    foeTint: { body: '#4a3f7a', dark: '#2b2450' },
     base: '.',
     openCutscene: 'zone10_open',
     // No closeCutscene: the ending is played by the finale in src/main.js, once.
@@ -641,6 +651,22 @@ export const BOSSES = {
     ],
   },
 };
+
+/**
+ * How much longer a fight gives you to answer, by zone.
+ *
+ * Early zones are generous because the mistake being made is "I do not know
+ * this rune"; later zones tighten because by then the mistake is "I know it but
+ * I am hunting for the key". The floor is 1.0 -- the base timers in FOE_TYPES
+ * are the intended endgame difficulty.
+ */
+export const ZONE_TIMER_SCALE = {
+  1: 2.0, 2: 1.7, 3: 1.5, 4: 1.35, 5: 1.25, 6: 1.15, 7: 1.1, 8: 1.05, 9: 1.0, 10: 1.0,
+};
+
+export function zoneTimerScale(zoneId) {
+  return ZONE_TIMER_SCALE[zoneId] ?? 1.0;
+}
 
 /** Zone lookup by id. */
 export const ZONE_BY_ID = new Map(ZONES.map((z) => [z.id, z]));

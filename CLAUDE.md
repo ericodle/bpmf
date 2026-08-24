@@ -30,8 +30,10 @@ src/
     zhuyin.js         the 37 symbols + 5 tones -- the single source of truth
     keyboard.js       the 大千 layout and key normalization
     vocabulary.js     152 words + phrases + tone minimal pairs
-    worlds.js         10 zones: ASCII maps, legends, foes, bosses, items
+    worlds.js         10 zones: ASCII maps, legends, foes, bosses, items,
+                      per-zone foe tints and the timer ramp
     story.js          every line of dialog and every cutscene
+    achievements.js   the titles, as pure predicates over the save
   core/               state and services, no DOM knowledge
     store.js          the save file: load/update/save/export
     srs.js            the mastery model (Leitner boxes + strength)
@@ -53,7 +55,7 @@ src/
     challenges.js     generates and grades all six drills
     composer.js       the zhuyin IME (pure logic)
   ui/                 DOM screens
-    dom.js, dialog.js, keyboardView.js, menus.js, dojo.js
+    dom.js, dialog.js, keyboardView.js, menus.js, dojo.js, hud.js, toast.js
 tests/                node --test suites + a Playwright playthrough
 docs/                 architecture, curriculum, content authoring
 ```
@@ -144,9 +146,20 @@ walls with gaps in them.
 (`FOE_TYPES`), a boss phase, a gate, or a Dojo drill — all four read the same
 generator.
 
-**Add a zone** → append to `ZONES`, add its music theme in `ZONE_MUSIC`
-(overworld.js) and a terrain palette in `TERRAIN_PALETTES` (pixel.js), write its
-cutscenes in `story.js`. The tests will hold you to the invariants.
+**Add a zone** → append to `ZONES` with a `palette`, a `foeTint` and an entry in
+`ZONE_TIMER_SCALE`; add its music theme in `ZONE_MUSIC` (overworld.js) and a
+terrain palette in `TERRAIN_PALETTES` (pixel.js); write its cutscenes in
+`story.js`. The tests will hold you to the invariants.
+
+**Add an achievement** → append to `ACHIEVEMENTS` in `src/data/achievements.js`.
+It is a pure predicate over the save, checked on every state change, so nothing
+has to remember to award it. Keep them about learning, not grinding: "recovered
+every initial" is a milestone, "answered 1000 questions" is a treadmill. A
+predicate that throws is ignored rather than breaking the check.
+
+**Tune difficulty** → `ZONE_TIMER_SCALE` in `worlds.js` multiplies every answer
+window in that zone. The base timers in `FOE_TYPES` are the intended endgame
+difficulty and the scale floors at 1.0; New Game+ multiplies by a further 0.8.
 
 ## Things that will bite you
 

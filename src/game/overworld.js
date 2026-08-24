@@ -12,7 +12,7 @@
  */
 
 import { createScreen, drawSprite, drawText, textWidth, rect, dither, TILE } from '../engine/pixel.js';
-import { sprite, playerSprite, bossSprite } from '../engine/sprites.js';
+import { sprite, foeSprite, playerSprite, bossSprite } from '../engine/sprites.js';
 import { tile as terrainTile, tileHash } from '../engine/tiles.js';
 import { loadMap, isSolidTile, entityAt } from '../engine/tilemap.js';
 import { createLoop } from '../engine/loop.js';
@@ -82,6 +82,27 @@ export class Overworld {
       }));
 
     this.camera = { x: 0, y: 0 };
+    /** Short-lived sparks: {x, y, vx, vy, life, max, color}. */
+    this.particles = [];
+  }
+
+  /** Throw a burst of sparks out of a tile, for pickups and unlocked gates. */
+  burst(tx, ty, color = '#f5d15b', count = 14) {
+    if (getState().settings.reducedMotion) return;
+    const cx = tx * TILE + TILE / 2;
+    const cy = ty * TILE + TILE / 2;
+    for (let i = 0; i < count; i++) {
+      const angle = (Math.PI * 2 * i) / count + Math.random() * 0.4;
+      const speed = 0.35 + Math.random() * 0.8;
+      this.particles.push({
+        x: cx, y: cy,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 0.35,
+        life: 30 + Math.random() * 20,
+        max: 50,
+        color,
+      });
+    }
   }
 
   // --- lifecycle ----------------------------------------------------------
@@ -152,6 +173,7 @@ export class Overworld {
   update(dt) {
     this.frame += 1;
     this.tickMessages(dt);
+    this.tickParticles();
     if (this.busy) return;
 
     this.updatePlayer(dt);
@@ -322,6 +344,7 @@ export class Overworld {
   async collectRune(e) {
     if (this.taken.has(e.marker)) return;
     sfx('pickup');
+    this.burst(e.x, e.y, '#f5d15b', 18);
     this.markTaken(e);
     const rune = runeById(e.glyph);
     const example = exampleWordFor(e.glyph);
@@ -341,6 +364,7 @@ export class Overworld {
   async collectTone(e) {
     if (this.taken.has(e.marker)) return;
     sfx('pickup');
+    this.burst(e.x, e.y, '#b8a6d9', 18);
     this.markTaken(e);
     const rune = runeById(`tone${e.tone}`);
     const example = exampleWordFor(`tone${e.tone}`);
@@ -382,6 +406,7 @@ export class Overworld {
     if (this.taken.has(e.marker)) return;
     const item = ITEMS[e.item];
     sfx('pickup');
+    this.burst(e.x, e.y, '#f0913f', 12);
     this.markTaken(e);
     update((s) => {
       if (item.effect.maxHp) { s.player.maxHp += item.effect.maxHp; s.player.hp = s.player.maxHp; }
@@ -406,6 +431,7 @@ export class Overworld {
     if (!opened) return;
     this.gateOpen = true;
     e.opened = true;
+    this.burst(e.x, e.y, '#ffffff', 22);
     update((s) => { s.progress.zones[this.zone.id].gateOpen = true; });
     this.pushMessage('The gate is open.', 2500);
   }
@@ -421,6 +447,7 @@ export class Overworld {
     }));
     playMusic(ZONE_MUSIC[this.zone.id] || 'harbor');
     if (result.victory) {
+      this.burst(foe.tx, foe.ty, '#e4564a', 16);
       foe.entity.removed = true;
       this.markTaken(foe.entity);
       this.awardXp(result.xp);
@@ -566,6 +593,17 @@ export class Overworld {
     if (this.messages.length > 3) this.messages.shift();
   }
 
+  tickParticles() {
+    if (!this.particles.length) return;
+    for (const p of this.particles) {
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vy += 0.035;        // a little gravity, so sparks arc instead of drifting
+      p.life -= 1;
+    }
+    this.particles = this.particles.filter((p) => p.life > 0);
+  }
+
   tickMessages(dt) {
     for (const m of this.messages) m.ms -= dt;
     this.messages = this.messages.filter((m) => m.ms > 0);
@@ -585,11 +623,18 @@ export class Overworld {
     const x1 = Math.min(this.map.width - 1, Math.ceil((cam.x + w) / TILE));
     const y1 = Math.min(this.map.height - 1, Math.ceil((cam.y + h) / TILE));
     const waterFrame = Math.floor(this.frame / 18) % 3;
+    // Foliage nudges between two of its four variants on a slow cycle, which
+    // reads as a breeze without anyone having to animate anything.
+    const swayFrame = Math.floor(this.frame / 45) % 2;
 
     for (let y = Math.max(0, y0); y <= y1; y++) {
       for (let x = Math.max(0, x0); x <= x1; x++) {
         const type = this.map.terrain[y][x];
-        const variant = type === '~' ? waterFrame : tileHash(x, y) % 4;
+        let variant;
+        if (type === '~') variant = waterFrame;
+        else if (type === '"' || type === '*' || type === 'T') {
+          variant = (tileHash(x, y) + swayFrame) % 4;
+        } else variant = tileHash(x, y) % 4;
         const img = terrainTile(type, pal, variant);
         ctx.drawImage(img, x * TILE - cam.x, y * TILE - cam.y);
       }
@@ -609,6 +654,14 @@ export class Overworld {
     drawables.push({ y: this.player.py, draw: () => this.drawPlayer(cam) });
     drawables.sort((a, b) => a.y - b.y);
     for (const d of drawables) d.draw();
+
+    for (const p of this.particles) {
+      const alpha = Math.min(1, p.life / 18);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      rect(ctx, p.x - cam.x, p.y - cam.y, 2, 2, p.color);
+      ctx.restore();
+    }
 
     this.drawOverlay(ctx, w, h);
     this.screen.present();
@@ -681,8 +734,7 @@ export class Overworld {
   }
 
   foeSprite(foe) {
-    const kinds = { mute: 'mute', echo: 'echo', scribe: 'scribe', golem: 'golem', shade: 'shade', bell: 'bell' };
-    return sprite(kinds[foe.entity.foe] || 'mute');
+    return foeSprite(foe.entity.foe, this.zone.foeTint);
   }
 
   drawPlayer(cam) {

@@ -66,6 +66,36 @@ function check(name, ok, detail = '') {
   console.log(`${ok ? '  ok ' : '  FAIL'} ${name}${detail ? ` -- ${detail}` : ''}`);
 }
 
+/**
+ * Press Space until no dialog is left, then keep watching briefly in case a
+ * cutscene is still on its way in. Written as a state loop rather than a fixed
+ * number of presses so it survives changes to pacing, typewriter speed or the
+ * zone transition card.
+ */
+async function clearDialogs(page, budgetMs = 20000) {
+  const deadline = Date.now() + budgetMs;
+  let quietFor = 0;
+  while (Date.now() < deadline) {
+    if (await page.locator('.dialog').count()) {
+      await page.keyboard.press('Space');
+      await page.waitForTimeout(90);
+      quietFor = 0;
+      continue;
+    }
+    // A zone card means a cutscene is probably still on its way in; wait it out
+    // rather than declaring the screen quiet.
+    if (await page.locator('.zone-card').count()) {
+      await page.waitForTimeout(150);
+      quietFor = 0;
+      continue;
+    }
+    await page.waitForTimeout(150);
+    quietFor += 150;
+    if (quietFor >= 900) return true;
+  }
+  return false;
+}
+
 /** Press Escape until every modal is gone. Escape only ever closes the top one. */
 async function closeModals(page) {
   for (let i = 0; i < 8; i++) {
@@ -160,10 +190,8 @@ const run = async () => {
     await page.getByRole('button', { name: /^Begin|New game/i }).first().click();
     await page.waitForSelector('.dialog.is-cutscene');
     check('intro cutscene opens', true);
-    await key('Space', 22, 40);          // step through the whole intro
-    await page.waitForTimeout(400);
-    await key('Space', 8, 40);           // and the zone-1 opener
-    await page.waitForTimeout(600);
+    // Step through the intro, the zone card and the zone-1 opener.
+    check('cutscenes can be read through', await clearDialogs(page));
 
     check('game screen is up', await page.locator('#game-screen').isVisible());
     check('stage canvas has been drawn', await page.evaluate(() => {
@@ -193,6 +221,8 @@ const run = async () => {
     check('the rune card names the rune', cardGlyph.length === 1, cardGlyph);
     check('the rune card gives the key', (await page.locator('.rune-card-key').textContent()).trim().length > 0);
     await key('Space');
+    await page.waitForTimeout(500);
+    check('learning a rune earns a title', (await page.locator('.toast').count()) >= 1);
     await page.waitForTimeout(300);
 
     // --- a full battle, answered correctly ---
@@ -234,7 +264,7 @@ const run = async () => {
     check('debug API can find the boss', !!bossSpot);
     await bump(page, bossSpot.dir);
     await page.waitForTimeout(600);
-    while (await page.locator('.dialog').count()) { await key('Space', 3, 60); }
+    await clearDialogs(page);
     await page.waitForSelector('.battle.is-boss', { timeout: 5000 });
     check('the boss fight starts', true);
     await page.waitForTimeout(2000);
@@ -243,7 +273,7 @@ const run = async () => {
     const bossWon = await answerUntilGone(page, key, '.battle', 90);
     check('the boss can be beaten', bossWon);
     await page.waitForTimeout(2200);
-    while (await page.locator('.dialog').count()) { await key('Space', 4, 60); await page.waitForTimeout(200); }
+    await clearDialogs(page);
     await page.waitForTimeout(600);
     const cleared = await page.evaluate(() => window.BPMF.state().progress.clearedZones);
     check('beating the boss clears the zone', cleared.includes(1), JSON.stringify(cleared));
@@ -251,14 +281,23 @@ const run = async () => {
     // --- travelling to another zone ---
     await page.evaluate(() => window.BPMF.zone(9));
     await page.waitForTimeout(900);
-    while (await page.locator('.dialog').count()) { await key('Space', 4, 50); }
+    await clearDialogs(page);
     await page.waitForTimeout(500);
     check('another zone loads', /Tone Temple/.test(await page.locator('#hud-zone').textContent()));
 
     // --- the ending ---
-    await page.evaluate(() => window.BPMF.zone(10));
+    const cardSeen = await (async () => {
+      const jump = page.evaluate(() => window.BPMF.zone(10));
+      for (let i = 0; i < 30; i++) {
+        if (await page.locator('.zone-card').count()) return true;
+        await page.waitForTimeout(50);
+      }
+      await jump;
+      return false;
+    })();
+    check('travelling plays a zone card', cardSeen);
     await page.waitForTimeout(900);
-    while (await page.locator('.dialog').count()) { await key('Space', 6, 50); }
+    await clearDialogs(page);
     await page.waitForTimeout(400);
     check('the final zone loads', /Great Lexicon/.test(await page.locator('#hud-zone').textContent()));
     await page.evaluate(() => window.BPMF.clearZone());
@@ -268,10 +307,7 @@ const run = async () => {
     await page.waitForTimeout(900);
     await page.waitForSelector('.dialog', { timeout: 6000 });
     check('stepping through the last portal starts the ending', true);
-    for (let i = 0; i < 30; i++) {
-      if (!(await page.locator('.dialog').count())) break;
-      await key('Space', 3, 60);
-    }
+    await clearDialogs(page);
     await page.waitForTimeout(700);
     check('the ending returns you to the title screen',
       await page.locator('#title-screen').isVisible() && !(await page.locator('.dialog').count()));
@@ -279,10 +315,10 @@ const run = async () => {
     // --- compose drill: typing a whole word ---
     await page.getByRole('button', { name: /Continue/i }).first().click();
     await page.waitForTimeout(900);
-    while (await page.locator('.dialog').count()) { await key('Space', 4, 50); }
+    await clearDialogs(page);
     await page.evaluate(() => window.BPMF.zone(1));
     await page.waitForTimeout(700);
-    while (await page.locator('.dialog').count()) { await key('Space', 3, 50); }
+    await clearDialogs(page);
     await openPause(page);
     await page.getByRole('button', { name: /The Dojo/i }).first().click();
     await page.waitForSelector('.dojo-menu');
@@ -329,6 +365,8 @@ const run = async () => {
     await page.getByRole('button', { name: /Records/i }).first().click();
     await page.waitForSelector('.stats');
     check('records show a keyboard heat map', await page.locator('.kbd.is-heat').isVisible());
+    check('records list the titles', (await page.locator('.title-item-row').count()) >= 15);
+    check('at least one title is earned', (await page.locator('.title-item-row.is-earned').count()) >= 1);
     check('records count answers', /[1-9]/.test(await page.locator('.stat-value').nth(2).textContent()));
     await closeModals(page);
 

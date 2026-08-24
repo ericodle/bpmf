@@ -272,11 +272,12 @@ kbd {
 .battle-panel { width: min(46rem, 100%); padding: .7rem .9rem; background: var(--panel); border: var(--border); box-shadow: var(--shadow); }
 .prompt-head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; margin-bottom: .3rem; }
 .battle-kind { font-size: .64rem; letter-spacing: .18em; text-transform: uppercase; color: var(--jade); }
-.prompt-glyph { text-align: center; min-height: 3.6rem; display: grid; place-items: center; }
+.prompt-glyph { text-align: center; min-height: 3.2rem; display: grid; place-items: center; }
 .glyph-big { font-family: var(--cjk); font-size: 3.4rem; line-height: 1; color: var(--gold); text-shadow: 3px 3px 0 var(--ink); }
 .glyph-hanzi { font-family: var(--cjk); font-size: 2.6rem; line-height: 1.1; color: var(--text); letter-spacing: .1em; }
 .glyph-sound { font-size: 2.2rem; color: var(--jade); letter-spacing: .06em; }
-.prompt-caption { text-align: center; font-size: .8rem; color: var(--text-dim); font-family: var(--cjk); min-height: 1.2rem; }
+.prompt-caption { text-align: center; font-size: .8rem; color: var(--text-dim); font-family: var(--cjk); }
+.prompt-caption:empty { display: none; }
 .prompt-instruction { text-align: center; font-size: .74rem; color: var(--text-mute); }
 
 .battle-answer.is-empty { display: none; }
@@ -298,7 +299,9 @@ kbd {
 .timer-fill { height: 100%; width: 100%; background: var(--jade); transition: width .1s linear; }
 .timer-fill.is-urgent { background: var(--red); }
 
-.battle-feedback { min-height: 1.4rem; text-align: center; font-size: .78rem; color: var(--text-dim); margin-top: .4rem; }
+/* Height is reserved even when empty: feedback appears and vanishes constantly,
+   and a keyboard that jumps up and down under your fingers is unusable. */
+.battle-feedback { min-height: 1.3rem; text-align: center; font-size: .78rem; color: var(--text-dim); margin-top: .35rem; }
 .battle-feedback.is-good { color: var(--green); }
 .battle-feedback.is-bad { color: var(--red); }
 .battle-feedback.is-hint { color: var(--gold); }
@@ -501,7 +504,7 @@ kbd {
 /* ---------- puzzle & dojo ---------- */
 .puzzle-box, .drill-box {
   width: min(46rem, 100%);
-  display: grid; gap: .5rem;
+  display: grid; gap: .4rem;
   padding: 1rem;
   background: var(--panel); border: var(--border); box-shadow: var(--shadow);
 }
@@ -574,3 +577,83 @@ kbd {
 .keycap-glyph { font-family: var(--cjk); font-size: .8rem; color: var(--gold); line-height: 1.1; }
 .worldmap-zone.is-locked .keycap-glyph { color: var(--text-mute); }
 .rune-card-example { font-family: var(--cjk); font-size: .85rem; color: var(--jade); }
+
+/* Shown only when the browser cannot draw CJK at all. */
+.font-warning {
+  margin: 0 auto 1.2rem;
+  max-width: 34rem;
+  padding: .6rem .8rem;
+  font-size: .78rem;
+  color: var(--gold);
+  background: rgba(245, 209, 91, .08);
+  border: 1px solid var(--gold);
+}
+
+/* Short viewports (phones in portrait, laptops with the toolbar out) need the
+   arena to give way before the keyboard does -- the keyboard is the game. */
+@media (max-height: 780px) {
+  .battle { padding: .4rem; gap: .35rem; }
+  .battle-stage { max-height: 26vh; overflow: hidden; }
+  .prompt-glyph { min-height: 2.6rem; }
+  .glyph-big { font-size: 2.6rem; }
+  .glyph-hanzi { font-size: 2rem; }
+  .battle-answer { font-size: 1.2rem; min-height: 2rem; }
+}
+
+/* ---------- zone transition card ---------- */
+.zone-card {
+  position: fixed; inset: 0; z-index: 64;
+  display: grid; place-content: center; justify-items: center; gap: .2rem;
+  text-align: center;
+  background: var(--ink);
+  pointer-events: none;
+  animation: zone-card-in .35s steps(4) both;
+}
+.zone-card.is-out { animation: zone-card-out .4s steps(4) both; }
+.zone-card-hanzi { font-family: var(--cjk); font-size: 3.4rem; color: var(--gold); text-shadow: 4px 4px 0 #000; }
+.zone-card h2 { font-size: 1.1rem; letter-spacing: .28em; margin: .4rem 0 0; color: var(--text); }
+.zone-card p { color: var(--text-mute); font-size: .82rem; margin: 0; }
+@keyframes zone-card-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes zone-card-out { from { opacity: 1; } to { opacity: 0; } }
+
+/* ---------- toasts ---------- */
+.toast-host {
+  position: fixed; right: 1rem; bottom: 1rem; z-index: 90;
+  display: flex; flex-direction: column; gap: .5rem; align-items: flex-end;
+  pointer-events: none;
+}
+.toast {
+  display: flex; align-items: center; gap: .7rem;
+  max-width: 22rem; padding: .6rem .8rem;
+  background: var(--panel); border: 2px solid var(--gold); box-shadow: var(--shadow);
+  animation: toast-in .3s steps(4) both;
+}
+.toast.is-out { animation: toast-out .4s steps(4) both; }
+.toast-hanzi { font-family: var(--cjk); font-size: 1.6rem; color: var(--gold); line-height: 1; }
+.toast-text { display: grid; gap: .1rem; }
+.toast-text strong { font-size: .82rem; letter-spacing: .1em; text-transform: uppercase; color: var(--gold); }
+.toast-text span { font-size: .74rem; color: var(--text-dim); }
+@keyframes toast-in { from { opacity: 0; transform: translateX(1rem); } to { opacity: 1; transform: none; } }
+@keyframes toast-out { from { opacity: 1; } to { opacity: 0; transform: translateX(1rem); } }
+
+/* ---------- titles list ---------- */
+.title-list { display: grid; gap: .3rem; }
+.title-item-row {
+  display: grid; grid-template-columns: 2rem 9rem 1fr; align-items: center; gap: .6rem;
+  padding: .35rem .5rem; background: var(--ink-3); border: 1px solid var(--edge);
+  font-size: .74rem; opacity: .5;
+}
+.title-item-row.is-earned { opacity: 1; border-color: var(--gold); }
+.title-hanzi { font-family: var(--cjk); font-size: 1.1rem; color: var(--gold); text-align: center; }
+.title-name { text-transform: uppercase; letter-spacing: .06em; }
+.title-blurb { color: var(--text-mute); }
+@media (max-width: 720px) {
+  .title-item-row { grid-template-columns: 1.6rem 1fr; }
+  .title-blurb { grid-column: 1 / -1; }
+}
+
+/* On touch devices the bottom-right corner belongs to the action buttons. */
+@media (pointer: coarse) {
+  .toast-host { top: .75rem; bottom: auto; right: .75rem; left: .75rem; align-items: stretch; }
+  .toast { max-width: none; }
+}

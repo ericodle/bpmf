@@ -14,7 +14,7 @@ import { el, clear, registerModal } from '../ui/dom.js';
 import { createKeyboardView } from '../ui/keyboardView.js';
 import { renderHearts } from '../ui/hud.js';
 import { createScreen, drawText, rect, dither } from '../engine/pixel.js';
-import { sprite, bossSprite, playerSprite } from '../engine/sprites.js';
+import { sprite, foeSprite, bossSprite, playerSprite } from '../engine/sprites.js';
 import { createLoop } from '../engine/loop.js';
 import { bus } from '../core/events.js';
 import { getState, update } from '../core/store.js';
@@ -24,7 +24,7 @@ import { sfx, speak, playMusic } from '../core/audio.js';
 import { makeRng } from '../core/rng.js';
 import { generate, grade, expectedKeys, hintKeys, KIND_LABELS } from './challenges.js';
 import { createComposer, formatSyllable } from './composer.js';
-import { FOE_TYPES, BOSSES, ITEMS } from '../data/worlds.js';
+import { FOE_TYPES, BOSSES, ITEMS, zoneTimerScale } from '../data/worlds.js';
 
 const ARENA_W = 320;
 const ARENA_H = 112;
@@ -79,13 +79,21 @@ class Battle {
     this.frame = 0;
     this.finished = false;
     this.offs = [];
+    /** Floating combat text: {text, x, y, vy, life, max, color}. */
+    this.floaters = [];
+    /** Frames left on the white flash that marks a boss changing phase. */
+    this.phaseFlash = 0;
   }
 
   // --- setup --------------------------------------------------------------
 
   begin() {
     const { host } = this.opts;
-    this.root = el('div', { class: `battle ${this.isBoss ? 'is-boss' : ''}` });
+    this.root = el('div', {
+      class: `battle ${this.isBoss ? 'is-boss' : ''}`,
+      role: 'dialog', 'aria-modal': 'true',
+      'aria-label': `${this.isBoss ? 'Boss fight' : 'Battle'}: ${this.def.name}`,
+    });
     this.buildDom();
     host.append(this.root);
     setMode('typing');
@@ -127,6 +135,7 @@ class Battle {
     this.promptGlyph = el('div', { class: 'prompt-glyph' });
     this.promptCaption = el('div', { class: 'prompt-caption' });
     this.promptInstruction = el('div', { class: 'prompt-instruction' });
+    this.promptRegion = null;
     this.answerNode = el('div', { class: 'battle-answer' }, ' ');
     this.feedbackNode = el('div', { class: 'battle-feedback' }, ' ');
     this.timerFill = el('div', { class: 'timer-fill' });
@@ -154,7 +163,7 @@ class Battle {
       ),
       el('div', { class: 'battle-stage' }, this.canvas),
       el('div', { class: 'battle-panel' },
-        el('div', { class: 'battle-prompt' },
+        el('div', { class: 'battle-prompt', role: 'group', 'aria-live': 'polite', 'aria-label': 'Challenge' },
           el('div', { class: 'prompt-head' }, this.kindBadge, this.speakBtn),
           this.promptGlyph,
           this.promptCaption,
@@ -227,8 +236,10 @@ class Battle {
     });
 
     this.askedAt = performance.now();
-    this.timerMax = (this.def.timer || 6000)
-      + (this.challenge.kind === 'compose' || this.challenge.kind === 'phrase' ? 4000 : 0)
+    const base = (this.def.timer || 6000)
+      + (this.challenge.kind === 'compose' || this.challenge.kind === 'phrase' ? 4000 : 0);
+    const ngPlus = getState().progress.newGamePlus ? 0.8 : 1;
+    this.timerMax = Math.round(base * zoneTimerScale(this.opts.zone?.id) * ngPlus)
       + (this.charmed ? 3000 : 0);
     this.timerMs = this.timerMax;
 
@@ -422,7 +433,9 @@ class Battle {
 
     this.enemyHp = Math.max(0, this.enemyHp - damage);
     this.enemyFlash = 18;
-    this.shake = 6;
+    this.shake = fast ? 8 : 6;
+    this.addFloater(`-${damage}`, 'enemy', fast ? '#f5d15b' : '#ffffff');
+    if (this.combo >= 3) this.addFloater(`x${this.combo}`, 'player', '#4fd0c0');
     sfx('correct');
     this.keyboard.highlight([]);
 
@@ -436,8 +449,9 @@ class Battle {
       setTimeout(() => this.end(true), 700);
       return;
     }
+    this.phaseBeat = 0;
     this.advancePhase();
-    setTimeout(() => { this.paused = false; this.nextChallenge(); }, 520);
+    setTimeout(() => { this.paused = false; this.nextChallenge(); }, 520 + (this.phaseBeat || 0));
   }
 
   onWrong(result) {
@@ -446,6 +460,7 @@ class Battle {
     sfx('wrong');
     this.playerFlash = 20;
     this.shake = 8;
+    this.addFloater(`-${dmg}`, 'player', '#e4564a');
     update((s) => { s.player.hp = Math.max(0, s.player.hp - dmg); });
     sfx('hurt');
     renderHearts(this.heartsNode);
@@ -473,8 +488,27 @@ class Battle {
       this.phaseIndex += 1;
       this.phaseHits = 0;
       this.feedbackNode.textContent = `${this.def.name} changes its shape!`;
+      this.feedbackNode.className = 'battle-feedback is-warn';
+      this.phaseFlash = 26;
+      this.shake = 12;
+      this.addFloater(KIND_LABELS[this.currentKind()] || '', 'enemy', '#e4564a');
       sfx('boss');
+      // Hold a beat so the change lands before the next prompt appears.
+      this.phaseBeat = 900;
     }
+  }
+
+  /** Pop a number or a word above someone in the arena. */
+  addFloater(text, side, color) {
+    this.floaters.push({
+      text,
+      x: side === 'enemy' ? ARENA_W - 62 : 46,
+      y: ARENA_H - 74,
+      vy: -0.42,
+      life: 54,
+      max: 54,
+      color,
+    });
   }
 
   update(dt) {
@@ -482,6 +516,9 @@ class Battle {
     if (this.shake > 0) this.shake -= 0.4;
     if (this.enemyFlash > 0) this.enemyFlash -= 1;
     if (this.playerFlash > 0) this.playerFlash -= 1;
+    if (this.phaseFlash > 0) this.phaseFlash -= 1;
+    for (const f of this.floaters) { f.y += f.vy; f.life -= 1; }
+    if (this.floaters.length) this.floaters = this.floaters.filter((f) => f.life > 0);
     if (this.paused || this.finished || !this.challenge) return;
 
     if (getState().settings.timers) {
@@ -567,7 +604,9 @@ class Battle {
 
     // enemy
     const bob = Math.sin(this.frame / 22) * 2;
-    const enemyCanvas = this.isBoss ? bossSprite(this.def.sprite) : sprite(this.def.sprite);
+    const enemyCanvas = this.isBoss
+      ? bossSprite(this.def.sprite)
+      : foeSprite(this.def.sprite, this.opts.zone?.foeTint);
     if (enemyCanvas) {
       const scale = this.isBoss ? 2 : 2;
       const ex = ARENA_W - 40 - (enemyCanvas.width * scale) / 2;
@@ -593,7 +632,22 @@ class Battle {
       ctx.restore();
       dither(ctx, 38, ARENA_H - 32, 24, 4, '#0b0a11');
     }
+    for (const f of this.floaters) {
+      const fade = f.life / f.max;
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, fade * 1.6);
+      drawText(ctx, f.text, f.x + 1, f.y + 1, { size: 10, color: '#0b0a11', align: 'center', bold: true });
+      drawText(ctx, f.text, f.x, f.y, { size: 10, color: f.color, align: 'center', bold: true });
+      ctx.restore();
+    }
     ctx.restore();
+
+    if (this.phaseFlash > 0 && this.phaseFlash % 8 < 4) {
+      ctx.save();
+      ctx.globalAlpha = 0.35 * (this.phaseFlash / 26);
+      rect(ctx, 0, 0, ARENA_W, ARENA_H, '#ffffff');
+      ctx.restore();
+    }
 
     drawText(ctx, this.isBoss ? 'BOSS' : this.def.name.toUpperCase(), ARENA_W - 4, 4,
       { size: 8, color: this.isBoss ? '#e4564a' : '#a08fc4', align: 'right' });

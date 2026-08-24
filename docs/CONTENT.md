@@ -185,6 +185,27 @@ does not hold it.
 *Tested*: exact dimensions, equal row lengths, every character in the palette,
 nothing entirely blank.
 
+## An achievement
+
+`src/data/achievements.js`. A pure predicate over the save:
+
+```js
+{ id: 'allTones', name: 'Five Roofs', hanzi: '五聲',
+  blurb: 'Recover all five tones.',
+  test: (s) => has(s, TONES.map((t) => `tone${t.number}`)) }
+```
+
+Checked on every state change, so nothing has to remember to award it, and a
+predicate that throws is ignored rather than taking the rest down with it.
+
+Keep them about **learning**, not grinding. "Recovered every initial" and
+"mastered all forty-two" are milestones a player can feel. "Answered a thousand
+questions" is a treadmill with a badge on it.
+
+*Tested*: unique ids, every field present, a blank save earns nothing, mastery
+achievements are not satisfied by mere acquaintance, and a throwing predicate
+cannot break the check.
+
 ## Music
 
 `THEMES` in `core/audio.js`. Two note lists — a square lead and a triangle bass

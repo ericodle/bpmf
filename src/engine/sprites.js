@@ -600,6 +600,58 @@ export const BOSS_SPRITES = {
     '........................',
     '........................',
   ],
+  wraith: [
+    '.........0000...........',
+    '.......00uuuu00.........',
+    '......0uuuuuuuu0........',
+    '.....0uuuuuuuuuu0.......',
+    '.....0uu000000uu0.......',
+    '.....0u0rr00rr0u0.......',
+    '.....0u0r0rr0r0u0.......',
+    '.....0u0rr00rr0u0.......',
+    '.....0uu000000uu0.......',
+    '.....0uuuuuuuuuu0.......',
+    '....0uuuuuuuuuuuu0......',
+    '...0uuuu000000uuuu0.....',
+    '..0uuuu0wwwwww0uuuu0....',
+    '..0uuu0wwwwwwww0uuu0....',
+    '..0uuu0w000000w0uuu0....',
+    '..0uuuu0wwwwww0uuuu0....',
+    '..0uuuuu000000uuuuu0....',
+    '..0uuuuuuuuuuuuuuuu0....',
+    '...0uuuuuuuuuuuuuu0.....',
+    '....0uuuuuuuuuuuu0......',
+    '.....0uuu0..0uuu0.......',
+    '......000....000........',
+    '........................',
+    '........................',
+  ],
+  orb: [
+    '.......0000000..........',
+    '.....00bbbbbbb00........',
+    '....0bbbbbbbbbbb0.......',
+    '...0bbbb00000bbbb0......',
+    '..0bbb0wwwwwww0bbb0.....',
+    '..0bb0wwwwwwwww0bb0.....',
+    '.0bb0www00000www0bb0....',
+    '.0bb0ww0rrrrr0ww0bb0....',
+    '.0bb0ww0r000r0ww0bb0....',
+    '.0bb0ww0r0k0r0ww0bb0....',
+    '.0bb0ww0r000r0ww0bb0....',
+    '.0bb0ww0rrrrr0ww0bb0....',
+    '.0bb0www00000www0bb0....',
+    '..0bb0wwwwwwwww0bb0.....',
+    '..0bbb0wwwwwww0bbb0.....',
+    '...0bbbb00000bbbb0......',
+    '....0bbbbbbbbbbb0.......',
+    '.....00bbbbbbb00........',
+    '...0b..0000000..b0......',
+    '..0bb0.........0bb0.....',
+    '..000...........000.....',
+    '........................',
+    '........................',
+    '........................',
+  ],
   monolith: [
     '.......0000000000.......',
     '......0eeeeeeeeee0......',
@@ -628,18 +680,32 @@ export const BOSS_SPRITES = {
   ],
 };
 
+/**
+ * Palette keys that make up each foe's *body*, as opposed to its eyes, teeth or
+ * other accents. Zones recolor only these, so a Mute can look like it belongs
+ * on the salt flats without its red eyes turning white.
+ */
+export const FOE_BODY_KEYS = {
+  mute: ['3', '2'],
+  echo: ['b'],
+  scribe: ['e'],
+  golem: ['E'],
+  shade: ['1'],
+  bell: ['Y'],
+};
+
 /** Which body and colors each named boss uses. */
 export const BOSS_LOOKS = {
   bossMute:     { body: 'mask',     recolor: { r: '#7f8fa6', R: '#4b586b' } },
   bossCleaver:  { body: 'monolith', recolor: { e: '#c9cdd8', y: '#e4564a', b: '#8f2b2b' } },
   bossWarden:   { body: 'beast',    recolor: { u: '#d1743a', r: '#f5d15b' } },
-  bossWeaver:   { body: 'beast',    recolor: { u: '#6fae5a', r: '#f0913f' } },
+  bossWeaver:   { body: 'wraith',   recolor: { u: '#6fae5a', r: '#f0913f', w: '#dff0c8' } },
   bossSentinel: { body: 'monolith', recolor: { e: '#9a9280', y: '#a08fc4', b: '#4a3f5e' } },
-  bossHiss:     { body: 'mask',     recolor: { r: '#7fc4c4', R: '#3d7f7f' } },
+  bossHiss:     { body: 'orb',      recolor: { b: '#7fc4c4', w: '#e6f7f5', r: '#3d7f7f' } },
   bossEcho:     { body: 'beast',    recolor: { u: '#8a93a8', r: '#5aa9e6' } },
-  bossMoon:     { body: 'mask',     recolor: { r: '#b8a6d9', R: '#6b4c8a' } },
-  bossMonk:     { body: 'monolith', recolor: { e: '#e6e0d0', y: '#c2a878', b: '#8f4a3a' } },
-  bossHush:     { body: 'beast',    recolor: { u: '#3a3454', r: '#e4564a', w: '#f5d15b' } },
+  bossMoon:     { body: 'orb',      recolor: { b: '#6b4c8a', w: '#ded3f2', r: '#b8a6d9' } },
+  bossMonk:     { body: 'wraith',   recolor: { u: '#e6e0d0', r: '#8f4a3a', w: '#c2a878' } },
+  bossHush:     { body: 'mask',     recolor: { r: '#2f2a44', R: '#171429', w: '#e4564a' } },
 };
 
 const baked = new Map();
@@ -666,6 +732,20 @@ export function bossSprite(name) {
   const cv = bakeSprite(BOSS_SPRITES[look.body], look.recolor, key);
   baked.set(key, cv);
   return cv;
+}
+
+/**
+ * A foe sprite tinted for a zone. `tint` is `{ body, dark }`; only the keys
+ * listed in FOE_BODY_KEYS are swapped, so accents survive.
+ */
+export function foeSprite(kind, tint = null) {
+  const name = SPRITES[kind] ? kind : 'mute';
+  if (!tint) return sprite(name);
+  const keys = FOE_BODY_KEYS[name] || [];
+  if (!keys.length) return sprite(name);
+  const recolor = {};
+  keys.forEach((k, i) => { recolor[k] = i === 0 ? tint.body : (tint.dark || tint.body); });
+  return sprite(name, recolor);
 }
 
 /** Which of the player's three facings to draw, plus whether to mirror it. */

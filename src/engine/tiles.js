@@ -105,20 +105,22 @@ function drawTile(type, pal, variant) {
       break;
     }
 
-    case 'T': { // tree
+    case 'T': { // tree -- the canopy leans one pixel per variant, so cycling
+                //          variants makes a whole forest sway together
       fill(c, pal.grass);
       speckle(c, pal.grass2, seed, 10);
+      const lean = (variant % 2) ? 1 : 0;
       c.fillStyle = '#5a3722';
       c.fillRect(7, 11, 3, 5);
       c.fillStyle = pal.tree;
-      c.fillRect(3, 2, 11, 9);
-      c.fillRect(2, 4, 13, 5);
+      c.fillRect(3 + lean, 2, 11, 9);
+      c.fillRect(2 + lean, 4, 13, 5);
       c.fillStyle = shade(pal.tree, 24);
-      c.fillRect(4, 3, 5, 3);
+      c.fillRect(4 + lean, 3, 5, 3);
       c.fillStyle = shade(pal.tree, -22);
-      c.fillRect(9, 8, 4, 3);
+      c.fillRect(9 + lean, 8, 4, 3);
       c.fillStyle = '#0b0a11';
-      c.fillRect(3, 1, 11, 1);
+      c.fillRect(3 + lean, 1, 11, 1);
       break;
     }
 
@@ -148,16 +150,27 @@ function drawTile(type, pal, variant) {
       break;
     }
 
-    case '%': { // rubble
-      fill(c, pal.base);
-      speckle(c, pal.base2, seed, 8);
+    case '%': { // broken masonry -- SOLID, so it has to read as a wall and not
+                //                    as a floor with some bricks lying on it
+      fill(c, pal.solid2);
       c.fillStyle = pal.solid;
-      c.fillRect(1, 8, 6, 4);
-      c.fillRect(9, 3, 5, 4);
-      c.fillRect(6, 12, 7, 3);
-      c.fillStyle = pal.solid2;
-      c.fillRect(1, 11, 6, 1);
-      c.fillRect(9, 6, 5, 1);
+      // irregular blocks, offset per variant so a ruin wall is never a grid
+      const blocks = [
+        [0, 0, 7, 4], [8, 0, 8, 4],
+        [0, 5, 5, 5], [6, 5, 10, 5],
+        [0, 11, 9, 5], [10, 11, 6, 5],
+      ];
+      blocks.forEach(([bx, by, bw, bh], i) => {
+        const jitter = (variant + i) % 2;
+        c.fillRect(bx + jitter, by, bw - 1, bh - 1);
+      });
+      c.fillStyle = shade(pal.solid, 20);
+      c.fillRect(1, 1, 5, 1);
+      c.fillRect(7, 6, 7, 1);
+      c.fillStyle = shade(pal.solid, -26);
+      c.fillRect(0, 4, TILE, 1);
+      c.fillRect(0, 10, TILE, 1);
+      speckle(c, shade(pal.solid, -14), seed, 6);
       break;
     }
 

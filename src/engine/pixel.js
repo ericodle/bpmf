@@ -191,6 +191,30 @@ export function pixelText(text, { size = 8, color = '#ffffff', bold = false, fon
   return cv;
 }
 
+/**
+ * Does this browser have a font that can draw bopomofo at all?
+ *
+ * Measured by comparing a real rune against a private-use codepoint no font
+ * defines: if they come out the same width, both are the "missing glyph" box
+ * and the player is about to see tofu instead of a game.
+ */
+let fontSupport = null;
+
+export function hasZhuyinFont() {
+  if (fontSupport !== null) return fontSupport;
+  try {
+    const cv = document.createElement('canvas');
+    const c = cv.getContext('2d');
+    c.font = `32px ${FONT_STACK}`;
+    const rune = c.measureText('ㄅ').width;
+    const notdef = c.measureText('\uE000').width;
+    fontSupport = Math.abs(rune - notdef) > 0.5 && rune > 0;
+  } catch {
+    fontSupport = true;   // if we cannot tell, do not nag
+  }
+  return fontSupport;
+}
+
 export function drawText(ctx, text, x, y, opts = {}) {
   const bmp = pixelText(text, opts);
   const align = opts.align || 'left';
@@ -225,6 +249,16 @@ export function frame(ctx, x, y, w, h, { fill = '#181426', border = '#ded3f2', s
   if (shadow) rect(ctx, x + 2, y + 2, w, h, shadow);
   rect(ctx, x, y, w, h, border);
   rect(ctx, x + 1, y + 1, w - 2, h - 2, fill);
+}
+
+/** A filled circle, drawn a scanline at a time so it stays pixel-crisp. */
+export function circle(ctx, cx, cy, r, color) {
+  ctx.fillStyle = color;
+  for (let dy = -r; dy <= r; dy++) {
+    const half = Math.round(Math.sqrt(Math.max(0, r * r - dy * dy)));
+    if (!half) continue;
+    ctx.fillRect(Math.round(cx - half), Math.round(cy + dy), half * 2, 1);
+  }
 }
 
 /** A dithered 50% checkerboard, for shadows and fog. */

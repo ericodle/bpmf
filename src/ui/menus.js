@@ -15,6 +15,7 @@ import { SYMBOLS, TONES, runeById } from '../data/zhuyin.js';
 import { createKeyboardView } from './keyboardView.js';
 import { strengthOf, isMastered } from '../core/srs.js';
 import { ZONES, zoneRuneIds } from '../data/worlds.js';
+import { ACHIEVEMENTS } from '../data/achievements.js';
 import { CHARACTERS } from '../data/story.js';
 
 /**
@@ -245,10 +246,20 @@ export function openStats(host) {
       stat('Fastest answer', stats.fastestMs ? `${(stats.fastestMs / 1000).toFixed(2)}s` : '-'),
       stat('Runes recovered', `${Object.keys(progress.runes).length}/42`),
       stat('Zones cleared', `${progress.clearedZones.length}/${ZONES.length}`),
+      stat('Titles', `${(progress.achievements || []).length}/${ACHIEVEMENTS.length}`),
     ),
     el('h3', {}, 'Keyboard heat'),
     el('p', { class: 'muted' }, 'Brighter keys are the ones you answer fast and right. Dark keys need work.'),
     kb.root,
+    el('h3', {}, 'Titles'),
+    el('p', { class: 'muted' }, `${(progress.achievements || []).length} of ${ACHIEVEMENTS.length} earned.`),
+    el('div', { class: 'title-list' }, ...ACHIEVEMENTS.map((a) => {
+      const got = (progress.achievements || []).includes(a.id);
+      return el('div', { class: `title-item-row ${got ? 'is-earned' : ''}` },
+        el('span', { class: 'title-hanzi' }, got ? a.hanzi : '？'),
+        el('span', { class: 'title-name' }, got ? a.name : '???'),
+        el('span', { class: 'title-blurb' }, a.blurb));
+    })),
     el('h3', {}, 'Weakest runes'),
     weakest.length
       ? el('div', { class: 'weak-list' }, ...weakest.map((id) => {

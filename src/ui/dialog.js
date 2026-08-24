@@ -29,10 +29,13 @@ export function showDialog(host, lines, opts = {}) {
     const previousMode = getMode();
     setMode('locked');
 
-    const root = el('div', { class: `dialog ${opts.cutscene ? 'is-cutscene' : ''}` });
+    const root = el('div', {
+      class: `dialog ${opts.cutscene ? 'is-cutscene' : ''}`,
+      role: 'dialog', 'aria-modal': 'true', 'aria-label': opts.title || 'Dialog',
+    });
     const portrait = el('div', { class: 'dialog-portrait' });
     const nameNode = el('div', { class: 'dialog-name' });
-    const textNode = el('div', { class: 'dialog-text' });
+    const textNode = el('div', { class: 'dialog-text', role: 'status', 'aria-live': 'polite' });
     const hintNode = el('div', { class: 'dialog-hint' }, '▼ space');
 
     const box = el('div', { class: 'dialog-box' },

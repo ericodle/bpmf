@@ -50,6 +50,8 @@ export function freshState(now = Date.now()) {
       seenCutscenes: [],
       runes: {},          // runeId -> srs record
       zones: {},          // zoneId -> { taken: [markerKeys], gateOpen, bossDefeated, visits }
+      achievements: [],   // earned achievement ids
+      newGamePlus: false, // tighter timers, hints off by default
     },
     stats: {
       answers: 0,

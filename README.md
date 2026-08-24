@@ -26,10 +26,12 @@ disk does *not* work: browsers refuse to load ES modules over `file://`.)
 | **10 zones** | Bo Harbor → Knife Terrace → Cliffside Kilns → Vine Pagoda → Retroflex Ruins → Salt Flats → Nasal Heights → Moon Cistern → Tone Temple → The Great Lexicon |
 | **42 runes** | All 37 zhuyin symbols plus the 5 tones, each with its key, its origin character, and a mnemonic |
 | **6 drills** | strike the key · sound to key · spell the sound · name the tone · type the word · type the sentence |
-| **152 words** | Real vocabulary, gated so a word only appears once you know every rune in it |
+| **204 words** | Real vocabulary, gated so a word only appears once you know every rune in it |
 | **RPG systems** | HP, XP, scribe levels, brush damage, combos, ink for hints, chests, bosses with phases |
 | **Spaced repetition** | Every answer anywhere in the game feeds one mastery model; weak runes come back sooner |
 | **The Dojo** | Review, Speed Drill, Word Forge, Tone Ear — practice without dying |
+| **18 titles** | Earned for milestones that mean something: every initial, every tone, mastery, blind typing |
+| **New Game+** | The same ten islands with the keyboard unlabeled and every clock a fifth shorter |
 
 ## The actual lesson
 
@@ -78,8 +80,8 @@ a file from **Settings → Export save**.
 ## Development
 
 ```
-npm test              # 163 unit tests: data integrity, IME, SRS, map reachability
-npm run test:browser  # 55 checks: a headless playthrough from title to ending
+npm test              # 207 unit tests: data integrity, IME, SRS, map reachability
+npm run test:browser  # 60+ checks: a headless playthrough from title to ending
 npm start             # static server on :8000
 ```
 

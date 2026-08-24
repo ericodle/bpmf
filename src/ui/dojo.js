@@ -125,13 +125,15 @@ export function runDrill(host, drillId) {
     const promptCaption = el('div', { class: 'prompt-caption' });
     const instruction = el('div', { class: 'prompt-instruction' });
     const answerNode = el('div', { class: 'battle-answer' }, '_');
-    const feedback = el('div', { class: 'battle-feedback' }, ' ');
+    const feedback = el('div', { class: 'battle-feedback', role: 'status', 'aria-live': 'polite' }, ' ');
     const kindBadge = el('span', { class: 'battle-kind' }, '');
     const keyboard = createKeyboardView({ onKey: (k) => onKey({ key: k, char: k }) });
     keyboard.setHints(state.settings.hints);
     keyboard.setUnlocked(known);
 
-    const root = el('div', { class: 'drill' },
+    const root = el('div', {
+      class: 'drill', role: 'dialog', 'aria-modal': 'true', 'aria-label': `${drill.name} drill`,
+    },
       el('div', { class: 'drill-box' },
         el('header', { class: 'drill-head' },
           el('h2', {}, drill.name),

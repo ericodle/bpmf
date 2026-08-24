@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SPRITES, BOSS_SPRITES, BOSS_LOOKS, playerSprite } from '../src/engine/sprites.js';
+import { SPRITES, BOSS_SPRITES, BOSS_LOOKS, FOE_BODY_KEYS, playerSprite } from '../src/engine/sprites.js';
 import { PAL, TERRAIN_PALETTES } from '../src/engine/pixel.js';
-import { ZONES, BOSSES } from '../src/data/worlds.js';
+import { ZONES, BOSSES, FOE_TYPES } from '../src/data/worlds.js';
 
 test('character and object sprites are 16x16', () => {
   for (const [name, rows] of Object.entries(SPRITES)) {
@@ -64,5 +64,36 @@ test('terrain palettes define every color the tile generator reads', () => {
     for (const key of needed) {
       assert.match(pal[key] || '', /^#[0-9a-f]{6}$/i, `${name}.${key}`);
     }
+  }
+});
+
+test('every zone declares a foe tint the sprites can use', () => {
+  for (const z of ZONES) {
+    assert.ok(z.foeTint, `zone ${z.id} has no foeTint`);
+    assert.match(z.foeTint.body, /^#[0-9a-f]{6}$/i, `zone ${z.id} body`);
+    assert.match(z.foeTint.dark, /^#[0-9a-f]{6}$/i, `zone ${z.id} dark`);
+  }
+});
+
+test('every foe archetype names body keys that exist in its sprite', () => {
+  for (const key of Object.keys(FOE_TYPES)) {
+    const sprite = FOE_TYPES[key].sprite;
+    assert.ok(SPRITES[sprite], `${key} points at missing sprite "${sprite}"`);
+    const bodyKeys = FOE_BODY_KEYS[sprite];
+    assert.ok(bodyKeys && bodyKeys.length, `${sprite} has no body keys to tint`);
+    const used = new Set(SPRITES[sprite].join('').split(''));
+    for (const k of bodyKeys) {
+      assert.ok(used.has(k), `${sprite} body key "${k}" never appears in the art`);
+    }
+  }
+});
+
+test('the ten bosses are spread across the available silhouettes', () => {
+  const bodies = Object.values(BOSSES).map((b) => BOSS_LOOKS[b.sprite].body);
+  const counts = {};
+  for (const b of bodies) counts[b] = (counts[b] || 0) + 1;
+  assert.ok(Object.keys(counts).length >= 4, `only ${Object.keys(counts).length} silhouettes in use`);
+  for (const [body, n] of Object.entries(counts)) {
+    assert.ok(n <= 3, `${body} is reused ${n} times`);
   }
 });

@@ -78,6 +78,22 @@ Each foe archetype is bound to one drill, so encountering a Word Golem *means*
 that switch drills mid-fight, which is why the last fight of a zone is harder
 than the first even at the same HP.
 
+## Difficulty
+
+Answer windows are generous early and tighten as you go, because the mistake
+being made changes. In Bo Harbor the mistake is "I do not know this rune"; by
+the Tone Temple it is "I know it but I am hunting for the key", and only the
+second one is worth putting a clock on.
+
+| Zone | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Timer × | 2.0 | 1.7 | 1.5 | 1.35 | 1.25 | 1.15 | 1.1 | 1.05 | 1.0 | 1.0 |
+
+The base timers in `FOE_TYPES` are the intended endgame difficulty, so the
+multiplier floors at 1.0. New Game+ multiplies by a further 0.8 and starts with
+the keyboard unlabeled. Timers can also be switched off entirely in Settings —
+the drills still teach; they just stop being a race.
+
 ## Mastery
 
 Every answer anywhere — campaign, gate, Dojo — is folded into one record per

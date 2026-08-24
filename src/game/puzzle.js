@@ -47,12 +47,14 @@ export function runPuzzle({ host, challenge = 'gateKey', prompt = '', pool, unlo
     const promptCaption = el('div', { class: 'prompt-caption' });
     const instruction = el('div', { class: 'prompt-instruction' });
     const answerNode = el('div', { class: 'battle-answer' }, '_');
-    const feedback = el('div', { class: 'battle-feedback' }, ' ');
+    const feedback = el('div', { class: 'battle-feedback', role: 'status', 'aria-live': 'polite' }, ' ');
     const keyboard = createKeyboardView({ onKey: (k) => onKey({ key: k, char: k }) });
     keyboard.setHints(getState().settings.hints);
     keyboard.setUnlocked(unlocked);
 
-    const root = el('div', { class: 'puzzle' },
+    const root = el('div', {
+      class: 'puzzle', role: 'dialog', 'aria-modal': 'true', 'aria-label': config.title,
+    },
       el('div', { class: 'puzzle-box' },
         el('h2', {}, config.title),
         el('p', { class: 'puzzle-prompt' }, prompt),
