@@ -19,18 +19,35 @@ import { generate, grade, expectedKeys, hintKeys, KIND_LABELS } from './challeng
 import { createComposer, formatSyllable } from './composer.js';
 
 const GATE_KINDS = {
-  gateKey: { kind: 'key', need: 3, title: 'Rune Gate' },
-  gateWord: { kind: 'compose', need: 2, title: 'Word Gate' },
-  gateTone: { kind: 'tone', need: 3, title: 'Tone Gate' },
-  gatePhrase: { kind: 'phrase', need: 1, title: 'Sentence Gate' },
+  gateKey: { kinds: ['key'], need: 3, title: 'Rune Gate', resetOnFail: true },
+  gateWord: { kinds: ['compose'], need: 2, title: 'Word Gate', resetOnFail: true },
+  gateTone: { kinds: ['tone'], need: 3, title: 'Tone Gate', resetOnFail: true },
+  gatePhrase: { kinds: ['phrase'], need: 1, title: 'Sentence Gate', resetOnFail: true },
 };
 
 /**
- * @returns {Promise<boolean>} true if the gate was opened
+ * The three questions a trophy shrine asks: what does it say, where does it
+ * live, and say it back to me. Tones cannot be spelled in letters, so they get
+ * a second listening question instead.
  */
-export function runPuzzle({ host, challenge = 'gateKey', prompt = '', pool, unlocked, maxZone = 10 }) {
+function trialConfig(runeId) {
+  const isTone = /^tone[1-5]$/.test(runeId);
+  return {
+    kinds: isTone ? ['key', 'tone', 'tone'] : ['key', 'sound', 'roman'],
+    need: 3,
+    title: 'The Trophy Shrine',
+    // A slip here repeats the question rather than wiping the run: this is the
+    // moment the rune is being learned, not an exam.
+    resetOnFail: false,
+  };
+}
+
+/**
+ * @returns {Promise<boolean>} true if the gate opened / the shrine yielded
+ */
+export function runPuzzle({ host, challenge = 'gateKey', prompt = '', trial = null, pool, unlocked, maxZone = 10 }) {
   return new Promise((resolve) => {
-    const config = GATE_KINDS[challenge] || GATE_KINDS.gateKey;
+    const config = trial ? trialConfig(trial.runeId) : (GATE_KINDS[challenge] || GATE_KINDS.gateKey);
     const rng = makeRng((Date.now() ^ 0x51ed270b) >>> 0);
     const previousMode = getMode();
     setMode('typing');
@@ -52,12 +69,16 @@ export function runPuzzle({ host, challenge = 'gateKey', prompt = '', pool, unlo
     keyboard.setHints(getState().settings.hints);
     keyboard.setUnlocked(unlocked);
 
+    const promptText = trial
+      ? `Give ${trial.glyph} back to the shrine: its sound, its key, and its name.`
+      : prompt;
     const root = el('div', {
-      class: 'puzzle', role: 'dialog', 'aria-modal': 'true', 'aria-label': config.title,
+      class: `puzzle ${trial ? 'is-trial' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': config.title,
     },
       el('div', { class: 'puzzle-box' },
         el('h2', {}, config.title),
-        el('p', { class: 'puzzle-prompt' }, prompt),
+        trial ? el('div', { class: 'trial-glyph' }, trial.glyph) : null,
+        el('p', { class: 'puzzle-prompt' }, promptText),
         pips,
         el('div', { class: 'battle-prompt' },
           el('div', { class: 'prompt-head' }, el('span', { class: 'battle-kind' }, KIND_LABELS[config.kind])),
@@ -82,7 +103,8 @@ export function runPuzzle({ host, challenge = 'gateKey', prompt = '', pool, unlo
     function next() {
       composer = createComposer();
       letters = '';
-      current = generate(config.kind, {
+      const kind = config.kinds[solved % config.kinds.length];
+      current = generate(kind, {
         pool, unlocked, records: getState().progress.runes, rng, maxZone,
       });
       clear(promptGlyph);
@@ -94,6 +116,7 @@ export function runPuzzle({ host, challenge = 'gateKey', prompt = '', pool, unlo
         .filter(Boolean);
       if (bits.length) promptCaption.textContent = bits.join('   ·   ');
       instruction.textContent = current.prompt.instruction || '';
+      root.querySelector('.battle-kind').textContent = KIND_LABELS[current.kind] || current.kind;
       answerNode.textContent = '_';
       startedAt = performance.now();
       highlight();
@@ -171,11 +194,13 @@ export function runPuzzle({ host, challenge = 'gateKey', prompt = '', pool, unlo
           return;
         }
       } else {
-        solved = 0;
+        if (config.resetOnFail) solved = 0;
         renderPips();
         sfx('wrong');
         feedback.className = 'battle-feedback is-bad';
-        feedback.textContent = `Not quite -- it was ${result.expected}. Start again.`;
+        feedback.textContent = config.resetOnFail
+          ? `Not quite -- it was ${result.expected}. Start again.`
+          : `Not quite -- it was ${result.expected}. Once more.`;
       }
       setTimeout(() => { locked = false; feedback.className = 'battle-feedback'; next(); }, result.correct ? 500 : 1500);
     }

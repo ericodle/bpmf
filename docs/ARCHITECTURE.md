@@ -40,7 +40,29 @@ timers are identical on a 60 Hz laptop and a 144 Hz monitor. A backgrounded tab
 hands back a huge delta; the loop clamps it rather than simulating an hour of
 enemy movement in one frame.
 
-**2. The learning loop.** Every drill, everywhere, is the same three steps:
+**2. The teaching loop.** A rune is met exactly once, in the village that keeps
+it, and always in the same shape:
+
+```
+region map → village gate → three villagers → trophy shrine → the rune
+              (bump)        sound · key ·      three questions   + its Rune Call
+                            origin
+```
+
+Villager dialog is half authored and half generated. The *flavor* is written
+per village in `data/villages.js`; the *teaching* — the sound, the key, the
+origin — is built from `data/zhuyin.js` by `villagerLines()` at the moment the
+dialog opens. That split is deliberate: a correction to a rune's data corrects
+every village that mentions it, and no line can quietly drift out of step with
+the facts.
+
+A village is not its own scene. `game/village.js` assembles one into a
+zone-shaped object — a layout from `data/villageLayouts.js` for the geometry,
+the rune's content for the people, and the parent region's palette and foe tint
+for the colors — and hands it to the same `Overworld` that runs the regions. One
+movement implementation, one renderer, two kinds of place.
+
+**3. The learning loop.** Every drill, everywhere, is the same three steps:
 
 ```
 challenges.generate(kind, {pool, unlocked, records, rng})
@@ -55,10 +77,23 @@ Battles (`game/battle.js`), gates (`game/puzzle.js`) and the Dojo
 HP, and with a score. They share the generator, the grader and the SRS, which
 is why practice anywhere counts everywhere.
 
-**3. The save loop.** Nothing writes to state directly. `store.update(recipe)`
+**4. The save loop.** Nothing writes to state directly. `store.update(recipe)`
 mutates, schedules a debounced `localStorage` write, and emits
 `state:changed`; the HUD listens and repaints. Reads go through `getState()`,
 which returns the live object — treat it as read-only.
+
+## Rune Calls
+
+Winning a trophy unlocks a special move keyed to that rune, drawn from its
+etymology: ㄅ is from 勹, "to wrap", so calling ㄅ wraps you and turns the next
+blow. `data/specials.js` holds forty-two of these over seven effects — strike,
+guard, mend, still, reveal, drain, surge — and `resolveCall()` scales the power
+by how well the SRS says you know that rune.
+
+In battle a **Voice** meter fills on correct answers. When it is full, Tab opens
+the call and you choose a rune *by pressing its key*. That is the point of the
+whole system: the reward for knowing a rune is one more chance to prove you know
+it, under pressure, with the clock stopped and something at stake.
 
 ## Rendering
 

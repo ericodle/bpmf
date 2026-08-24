@@ -21,8 +21,9 @@ import { bus } from '../core/events.js';
 import { getState, update, zoneState, xpForLevel } from '../core/store.js';
 import { sfx, speak, playMusic } from '../core/audio.js';
 import { runeById } from '../data/zhuyin.js';
-import { ZONE_BY_ID, zoneRuneIds, runesUpTo, ITEMS, BOSSES } from '../data/worlds.js';
+import { zoneRuneIds, runesUpTo, ITEMS, BOSSES } from '../data/worlds.js';
 import { CUTSCENES } from '../data/story.js';
+import { trophyLines } from '../data/villages.js';
 import { exampleWordFor } from '../data/vocabulary.js';
 import { showDialog, showCutscene, showRuneCard } from '../ui/dialog.js';
 import { startBattle } from './battle.js';
@@ -41,14 +42,17 @@ export class Overworld {
    * @param {object} opts
    * @param {HTMLElement} opts.host     overlay host for battles and dialogs
    * @param {HTMLCanvasElement} opts.canvas
-   * @param {number} opts.zoneId
+   * @param {object} opts.zone          a region from worlds.js, or a village
+   *                                    pseudo-zone from game/village.js
+   * @param {object} [opts.region]      for a village, the region it sits in
    * @param {(zoneId:number)=>void} opts.onZoneCleared
-   * @param {()=>void} opts.onGameOver
+   * @param {(runeId:string)=>void} opts.onEnterVillage
+   * @param {()=>void} opts.onExitVillage
    * @param {()=>void} opts.onHudChange
    */
   constructor(opts) {
     this.opts = opts;
-    this.zone = ZONE_BY_ID.get(opts.zoneId);
+    this.zone = opts.zone;
     this.map = loadMap(this.zone);
     this.busy = false;
     this.frame = 0;
@@ -125,11 +129,13 @@ export class Overworld {
     update((s) => {
       const zs = s.progress.zones[this.zone.id] || (s.progress.zones[this.zone.id] = { taken: [], gateOpen: false, bossDefeated: false, visits: 0 });
       zs.visits += 1;
-      s.progress.currentZone = this.zone.id;
-      s.progress.furthestZone = Math.max(s.progress.furthestZone, this.zone.id);
+      if (!this.zone.isVillage) {
+        s.progress.currentZone = this.zone.id;
+        s.progress.furthestZone = Math.max(s.progress.furthestZone, this.zone.id);
+      }
     });
 
-    playMusic(ZONE_MUSIC[this.zone.id] || 'harbor');
+    playMusic(this.musicTheme());
     setMode('overworld');
 
     await this.playCutsceneOnce(this.zone.openCutscene);
@@ -143,6 +149,12 @@ export class Overworld {
     this.offs = [];
     window.removeEventListener('resize', this.resizeHandler);
     clearHeld();
+  }
+
+  /** A village borrows the music of the region it stands in. */
+  musicTheme() {
+    const regionId = this.zone.isVillage ? (this.opts.region?.id ?? 1) : this.zone.id;
+    return ZONE_MUSIC[regionId] || 'harbor';
   }
 
   fit() {
@@ -227,6 +239,14 @@ export class Overworld {
     if (!e) return true;
 
     switch (e.kind) {
+      case 'exit':
+        return true;
+      case 'village':
+        this.enterVillage(e);
+        return false;
+      case 'shrine':
+        this.attemptShrine(e);
+        return false;
       case 'gate':
         if (this.gateOpen) return true;
         this.openGate(e);
@@ -251,9 +271,8 @@ export class Overworld {
   onArrive() {
     const e = entityAt(this.map, this.player.tx, this.player.ty);
     if (!e) return;
-    if (e.kind === 'rune') this.collectRune(e);
-    else if (e.kind === 'toneRune') this.collectTone(e);
-    else if (e.kind === 'portal') this.usePortal(e);
+    if (e.kind === 'portal') this.usePortal(e);
+    else if (e.kind === 'exit') this.leaveVillage();
   }
 
   updateFoes(dt) {
@@ -341,45 +360,60 @@ export class Overworld {
     }
   }
 
-  async collectRune(e) {
-    if (this.taken.has(e.marker)) return;
-    sfx('pickup');
-    this.burst(e.x, e.y, '#f5d15b', 18);
-    this.markTaken(e);
-    const rune = runeById(e.glyph);
-    const example = exampleWordFor(e.glyph);
-    await this.withOverlay(() => showRuneCard(this.opts.host, rune, {
-      example,
-      onSpeak: () => example && speak(example.hanzi),
-    }));
-    update((s) => {
-      if (!s.progress.runes[e.glyph]) {
-        s.progress.runes[e.glyph] = { seen: 0, correct: 0, streak: 0, best: 0, box: 0, due: 0, avgMs: 0, strength: 0 };
-      }
-    });
-    this.pushMessage(`Learned ${e.glyph} -- key ${e.glyph === ' ' ? 'Space' : rune.key.toUpperCase()}`, 3000);
-    this.checkZoneProgress();
+  enterVillage(e) {
+    if (this.busy) return;
+    this.opts.onEnterVillage?.(e.rune);
   }
 
-  async collectTone(e) {
-    if (this.taken.has(e.marker)) return;
-    sfx('pickup');
-    this.burst(e.x, e.y, '#b8a6d9', 18);
-    this.markTaken(e);
-    const rune = runeById(`tone${e.tone}`);
-    const example = exampleWordFor(`tone${e.tone}`);
-    await this.withOverlay(() => showRuneCard(this.opts.host, rune, {
-      example,
-      onSpeak: () => example && speak(example.hanzi),
+  leaveVillage() {
+    if (this.busy) return;
+    sfx('select');
+    this.opts.onExitVillage?.();
+  }
+
+  /**
+   * The trophy shrine.
+   *
+   * The villagers have just told you the sound, the key and the origin; the
+   * shrine asks you to give all three back. Only then is the rune yours -- and
+   * with it a Rune Call, which is why the moment is worth a scene.
+   */
+  async attemptShrine(e) {
+    if (this.busy) return;
+    const runeId = e.rune;
+    const already = !!getState().progress.runes[runeId];
+    if (already) {
+      await this.withOverlay(() => showDialog(this.opts.host, [
+        { speaker: null, text: `The shrine is quiet. ${e.glyph} already answers to you.` },
+      ]));
+      return;
+    }
+
+    const won = await this.withOverlay(() => runPuzzle({
+      host: this.opts.host,
+      trial: { runeId, glyph: e.glyph },
+      pool: [runeId],
+      unlocked: [...Object.keys(getState().progress.runes), runeId],
+      maxZone: this.opts.region?.id ?? 10,
     }));
+    if (!won) {
+      this.pushMessage('The shrine goes still. Ask the villagers again.', 3000);
+      return;
+    }
+
+    sfx('pickup');
+    this.burst(e.x, e.y, '#f5d15b', 26);
     update((s) => {
-      const id = `tone${e.tone}`;
-      if (!s.progress.runes[id]) {
-        s.progress.runes[id] = { seen: 0, correct: 0, streak: 0, best: 0, box: 0, due: 0, avgMs: 0, strength: 0 };
+      if (!s.progress.runes[runeId]) {
+        s.progress.runes[runeId] = { seen: 0, correct: 0, streak: 0, best: 0, box: 0, due: 0, avgMs: 0, strength: 0 };
       }
+      s.player.ink += 1;
     });
-    this.pushMessage(`Learned tone ${e.tone} -- key ${rune.keyLabel}`, 3000);
-    this.checkZoneProgress();
+    this.awardXp(35);
+    playMusic('victory');
+    await this.withOverlay(() => showDialog(this.opts.host, trophyLines(runeId)));
+    playMusic(this.musicTheme());
+    this.pushMessage('The road out is south.', 3000);
   }
 
   markTaken(e) {
@@ -394,7 +428,7 @@ export class Overworld {
   async talkTo(e) {
     await this.withOverlay(() => showDialog(
       this.opts.host,
-      e.lines.map((text) => ({ speaker: e.speaker, text })),
+      e.lines.map((text) => ({ speaker: e.speaker, name: e.name, text })),
     ));
   }
 
@@ -445,7 +479,7 @@ export class Overworld {
       pool: this.battlePool(),
       unlocked: this.unlockedRunes(),
     }));
-    playMusic(ZONE_MUSIC[this.zone.id] || 'harbor');
+    playMusic(this.musicTheme());
     if (result.victory) {
       this.burst(foe.tx, foe.ty, '#e4564a', 16);
       foe.entity.removed = true;
@@ -505,7 +539,7 @@ export class Overworld {
         }
       }
     });
-    playMusic(ZONE_MUSIC[this.zone.id] || 'harbor');
+    playMusic(this.musicTheme());
     this.pushMessage('The portal is awake. Step through when you are ready.', 5000);
   }
 
@@ -530,7 +564,7 @@ export class Overworld {
     this.player.px = this.player.tx * TILE;
     this.player.py = this.player.ty * TILE;
     this.player.moving = false;
-    playMusic(ZONE_MUSIC[this.zone.id] || 'harbor');
+    playMusic(this.musicTheme());
     this.opts.onHudChange?.();
   }
 
@@ -554,17 +588,31 @@ export class Overworld {
     this.opts.onHudChange?.();
   }
 
+  /** Villages whose rune is still unrecovered. */
+  unvisitedVillages() {
+    const known = getState().progress.runes;
+    return this.map.entities.filter((e) => e.kind === 'village' && !known[e.rune]);
+  }
+
   checkZoneProgress() {
-    const runes = this.map.entities.filter((e) => e.kind === 'rune' || e.kind === 'toneRune');
-    const left = runes.filter((e) => !e.removed).length;
-    if (left === 0 && runes.length) this.pushMessage('Every rune in this zone is yours.', 3000);
+    if (this.zone.isVillage) return;
+    if (this.map.entities.some((e) => e.kind === 'village') && !this.unvisitedVillages().length) {
+      this.pushMessage('Every village in this region has given up its rune.', 3000);
+    }
   }
 
   showZoneHint() {
-    const runes = this.map.entities.filter((e) => (e.kind === 'rune' || e.kind === 'toneRune') && !e.removed);
+    if (this.zone.isVillage) {
+      const known = !!getState().progress.runes[this.zone.rune];
+      this.pushMessage(known
+        ? 'You have what you came for. The road out is south.'
+        : 'Talk to all three neighbours, then try the shrine.', 3500);
+      return;
+    }
+    const left = this.unvisitedVillages().length;
     const foes = this.foes.filter((f) => !f.entity.removed).length;
     const parts = [];
-    if (runes.length) parts.push(`${runes.length} rune${runes.length > 1 ? 's' : ''} left`);
+    if (left) parts.push(`${left} village${left > 1 ? 's' : ''} still holding a rune`);
     if (foes) parts.push(`${foes} foe${foes > 1 ? 's' : ''} roaming`);
     if (!this.gateOpen) parts.push('gate still shut');
     else if (!this.bossDefeated) parts.push('boss beyond the gate');
@@ -674,18 +722,39 @@ export class Overworld {
     const bob = Math.sin((this.frame + e.x * 9 + e.y * 5) / 26) * 1.5;
 
     switch (e.kind) {
-      case 'rune':
-      case 'toneRune': {
-        const img = sprite('runestone');
-        ctx.drawImage(img, x, y);
-        // The glyph floats above the stone rather than sitting on it: at 16px a
-        // rune drawn inside the sprite is a smudge, and the point of the pickup
-        // is that you can read it from across the map.
-        const glyph = e.kind === 'rune' ? e.glyph : (runeById(`tone${e.tone}`)?.display || 'ˉ');
+      case 'village': {
+        // A village gate flying the banner of the rune it keeps. Once that rune
+        // is yours the banner goes grey, so a region reads at a glance.
+        const done = !!getState().progress.runes[e.rune];
+        const rune = runeById(e.rune);
+        const glyph = rune?.glyph || rune?.display || 'ˉ';
+        ctx.save();
+        if (done) ctx.globalAlpha = 0.55;
+        ctx.drawImage(sprite('villageGate'), x, y);
+        ctx.restore();
         const gx = x + TILE / 2;
-        const gy = y - 12 + bob;
-        drawText(ctx, glyph, gx + 1, gy + 1, { size: 14, color: '#0b0a11', align: 'center' });
-        drawText(ctx, glyph, gx, gy, { size: 14, color: '#f5d15b', align: 'center' });
+        const gy = y - 13 + (done ? 0 : bob);
+        // Tone marks are tiny glyphs; draw them larger so a bell village's
+        // banner reads from the same distance as a symbol village's.
+        const size = rune?.glyph ? 14 : 20;
+        drawText(ctx, glyph, gx + 1, gy + 1, { size, color: '#0b0a11', align: 'center' });
+        drawText(ctx, glyph, gx, gy, { size, color: done ? '#6a5b8c' : '#f5d15b', align: 'center' });
+        break;
+      }
+      case 'shrine': {
+        const done = !!getState().progress.runes[e.rune];
+        ctx.drawImage(sprite('shrine'), x, y - 2 + bob * 0.5);
+        const gx = x + TILE / 2;
+        // Clamped so a shrine at the top of a village still shows its banner.
+        const gy = Math.max(2, y - 14 + bob);
+        const size = /^[\u3105-\u3129]$/.test(e.glyph) ? 14 : 20;
+        drawText(ctx, e.glyph, gx + 1, gy + 1, { size, color: '#0b0a11', align: 'center' });
+        drawText(ctx, e.glyph, gx, gy, { size, color: done ? '#4fd0c0' : '#f5d15b', align: 'center' });
+        break;
+      }
+      case 'exit': {
+        ctx.drawImage(sprite('roadOut'), x, y);
+        drawText(ctx, 'OUT', x + TILE / 2, y - 8, { size: 8, color: '#ded3f2', align: 'center' });
         break;
       }
       case 'chest':
@@ -698,8 +767,13 @@ export class Overworld {
         ctx.drawImage(sprite('sign'), x, y);
         break;
       case 'npc': {
-        const name = e.speaker === 'zhu' ? 'npc_zhu' : e.speaker === 'lin' ? 'npc_lin' : 'npc_ink';
-        ctx.drawImage(sprite(name), x, y + bob);
+        const name = {
+          zhu: 'npc_zhu', lin: 'npc_lin', ink: 'npc_ink', villager: 'npc_villager',
+        }[e.speaker] || 'npc_ink';
+        const tint = e.speaker === 'villager' && this.zone.foeTint
+          ? { g: this.zone.foeTint.body }
+          : null;
+        ctx.drawImage(tint ? sprite(name, tint) : sprite(name), x, y + bob);
         drawText(ctx, '!', x + TILE / 2, y - 7 + bob, { size: 8, color: '#f5d15b', align: 'center' });
         break;
       }

@@ -205,10 +205,18 @@ export function generate(kind, ctx) {
       return romanChallenge(pickRune(pool.filter(isSymbolId).length ? pool.filter(isSymbolId) : pool, records, rng));
 
     case 'tone': {
+      // A pool of tone ids pins the drill to those tones -- that is how a
+      // village shrine asks about its own tone and nothing else.
+      const wanted = pool.map((id) => /^tone([1-5])$/.exec(id)).filter(Boolean).map((m) => Number(m[1]));
       const usable = TONE_SETS.filter((set) =>
-        [...set.base].every((g) => unlocked.includes(g)));
+        [...set.base].every((g) => unlocked.includes(g))
+        && (!wanted.length || set.entries.some((e) => wanted.includes(e.tone))));
       const set = usable.length ? rng.pick(usable) : TONE_SETS[0];
-      const entries = set.entries.filter((e) => unlocked.includes(`tone${e.tone}`));
+      let entries = set.entries.filter((e) => unlocked.includes(`tone${e.tone}`));
+      if (wanted.length) {
+        const pinned = set.entries.filter((e) => wanted.includes(e.tone));
+        if (pinned.length) entries = pinned;
+      }
       const entry = rng.pick(entries.length ? entries : set.entries);
       return toneChallenge(entry, set.base, set.pinyin);
     }

@@ -657,3 +657,37 @@ kbd {
   .toast-host { top: .75rem; bottom: auto; right: .75rem; left: .75rem; align-items: stretch; }
   .toast { max-width: none; }
 }
+
+/* The trophy shrine: the rune you are about to earn, large, above the trial. */
+.puzzle.is-trial .puzzle-box { border-color: var(--gold); }
+.trial-glyph {
+  font-family: var(--cjk); font-size: 3rem; line-height: 1;
+  color: var(--gold); text-align: center; text-shadow: 3px 3px 0 var(--ink);
+}
+
+/* ---------- the Voice meter and Rune Call ---------- */
+.bar-sm { height: 8px; width: 8rem; }
+.bar-voice { background: var(--edge-2); transition: width .2s steps(5); }
+.bar-voice.is-ready { background: var(--gold); animation: voice-pulse 1s steps(2) infinite; }
+.bar-sm .bar-text { font-size: .5rem; line-height: 8px; letter-spacing: .08em; }
+@keyframes voice-pulse { 50% { background: var(--jade); } }
+
+.btn-call { font-size: .68rem; padding: .3rem .6rem; opacity: .45; }
+.btn-call.is-ready { opacity: 1; border-color: var(--gold); color: var(--gold); }
+
+.battle.is-calling .battle-panel { border-color: var(--gold); }
+.battle.is-calling .kbd { border-color: var(--gold); }
+.battle-feedback.is-call { color: var(--gold); }
+
+/* ---------- rune call card (spellbook) ---------- */
+.call-card {
+  grid-column: 1 / -1;
+  display: grid; grid-template-columns: auto 1fr; gap: .7rem; align-items: center;
+  margin-top: .9rem; padding: .6rem .7rem;
+  background: var(--ink-3); border: 1px solid var(--edge);
+}
+.call-card.is-locked { opacity: .5; }
+.call-hanzi { font-family: var(--cjk); font-size: 2rem; line-height: 1; }
+.call-body strong { font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; color: var(--text-dim); }
+.call-body p { margin: .15rem 0 0; font-size: .78rem; }
+.call-effect { font-size: .74rem !important; }

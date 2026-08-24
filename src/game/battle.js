@@ -25,6 +25,12 @@ import { makeRng } from '../core/rng.js';
 import { generate, grade, expectedKeys, hintKeys, KIND_LABELS } from './challenges.js';
 import { createComposer, formatSyllable } from './composer.js';
 import { FOE_TYPES, BOSSES, ITEMS, zoneTimerScale } from '../data/worlds.js';
+import {
+  SPECIALS, EFFECTS, resolveCall, VOICE_MAX, VOICE_PER_CORRECT, VOICE_PER_FAST, VOICE_ON_FIZZLE,
+} from '../data/specials.js';
+import { strengthOf } from '../core/srs.js';
+import { runeIdForKey } from '../data/keyboard.js';
+import { runeById } from '../data/zhuyin.js';
 
 const ARENA_W = 320;
 const ARENA_H = 112;
@@ -83,6 +89,16 @@ class Battle {
     this.floaters = [];
     /** Frames left on the white flash that marks a boss changing phase. */
     this.phaseFlash = 0;
+
+    // --- Rune Call ---
+    /** Fills with correct answers; at VOICE_MAX you may call a rune. */
+    this.voice = 0;
+    /** True while the player is choosing which rune to call. */
+    this.calling = false;
+    /** A guard call blocks the next blow. */
+    this.shield = false;
+    /** A surge call doubles this many upcoming hits. */
+    this.surge = 0;
   }
 
   // --- setup --------------------------------------------------------------
@@ -97,6 +113,7 @@ class Battle {
     this.buildDom();
     host.append(this.root);
     setMode('typing');
+    bus.emit('battle:started', this);
     playMusic(this.isBoss ? 'boss' : 'battle');
     sfx(this.isBoss ? 'boss' : 'hit');
 
@@ -131,6 +148,12 @@ class Battle {
     this.enemyHpText = el('span', { class: 'bar-text' }, `${this.enemyHp}/${this.enemyMaxHp}`);
     this.heartsNode = el('div', { class: 'battle-hearts' });
     this.comboNode = el('div', { class: 'battle-combo' }, '');
+    this.voiceFill = el('div', { class: 'bar-fill bar-voice' });
+    this.voiceLabel = el('span', { class: 'bar-text' }, 'VOICE');
+    this.callBtn = el('button', {
+      class: 'btn btn-call', type: 'button', disabled: true,
+      onclick: () => this.toggleCalling(),
+    }, 'Rune Call');
 
     this.promptGlyph = el('div', { class: 'prompt-glyph' });
     this.promptCaption = el('div', { class: 'prompt-caption' });
@@ -159,7 +182,10 @@ class Battle {
           el('span', { class: 'battle-enemy-hanzi' }, this.def.hanzi || ''),
           el('div', { class: 'bar bar-lg' }, this.enemyHpFill, this.enemyHpText),
         ),
-        el('div', { class: 'battle-player-info' }, this.heartsNode, this.comboNode),
+        el('div', { class: 'battle-player-info' },
+          this.heartsNode,
+          this.comboNode,
+          el('div', { class: 'bar bar-sm' }, this.voiceFill, this.voiceLabel)),
       ),
       el('div', { class: 'battle-stage' }, this.canvas),
       el('div', { class: 'battle-panel' },
@@ -176,8 +202,9 @@ class Battle {
       this.keyboard.root,
       el('div', { class: 'battle-foot' },
         this.itemBar,
+        this.callBtn,
         el('div', { class: 'battle-help' },
-          el('kbd', {}, 'Tab'), ' hint  ',
+          el('kbd', {}, 'Tab'), ' call / hint  ',
           el('kbd', {}, 'Backspace'), ' undo  ',
           el('kbd', {}, 'Enter'), ' submit',
         ),
@@ -197,7 +224,12 @@ class Battle {
     this.offs.push(bus.on('type:key', (p) => this.onKey(p)));
     this.offs.push(bus.on('type:backspace', () => this.onBackspace()));
     this.offs.push(bus.on('type:submit', () => this.onSubmit()));
-    this.offs.push(bus.on('type:hint', () => this.useHint()));
+    this.offs.push(bus.on('type:hint', () => {
+      // One key, two jobs, and the meter tells you which: lit means a call is
+      // waiting, dark means a hint is the best Tab can do for you.
+      if (this.calling || this.voice >= VOICE_MAX) this.toggleCalling();
+      else this.useHint();
+    }));
   }
 
   // --- flow ---------------------------------------------------------------
@@ -244,6 +276,7 @@ class Battle {
     this.timerMs = this.timerMax;
 
     this.renderPrompt();
+    this.renderBars();
     this.updateHighlight();
     bus.emit('challenge:asked', {
       source: 'battle',
@@ -316,8 +349,13 @@ class Battle {
   // --- input --------------------------------------------------------------
 
   onKey(payload) {
-    if (this.finished || this.paused || !this.challenge) return;
+    if (this.finished) return;
     const { key, char } = payload || {};
+    if (this.calling) {
+      if (key) this.fireCall(key);
+      return;
+    }
+    if (this.paused || !this.challenge) return;
     const c = this.challenge;
 
     if (c.input === 'key') {
@@ -387,6 +425,142 @@ class Battle {
     sfx('cursor');
   }
 
+  /** How many runes the player could actually call. */
+  ownedRuneIds() {
+    return Object.keys(getState().progress.runes).filter((id) => SPECIALS[id]);
+  }
+
+  toggleCalling() {
+    if (this.finished) return;
+    if (this.calling) {
+      this.calling = false;
+      this.renderCallState();
+      this.updateHighlight();
+      sfx('back');
+      return;
+    }
+    if (this.voice < VOICE_MAX) return;
+    const owned = this.ownedRuneIds();
+    if (!owned.length) {
+      this.feedbackNode.className = 'battle-feedback is-warn';
+      this.feedbackNode.textContent = 'You have no runes to call yet.';
+      return;
+    }
+    this.calling = true;
+    sfx('levelUp');
+    this.renderCallState();
+    this.keyboard.highlight(owned.map((id) => (id.startsWith('tone')
+      ? { tone1: ' ', tone2: '6', tone3: '3', tone4: '4', tone5: '7' }[id]
+      : runeById(id)?.key)).filter(Boolean));
+  }
+
+  renderCallState() {
+    this.root.classList.toggle('is-calling', this.calling);
+    if (this.calling) {
+      this.feedbackNode.className = 'battle-feedback is-call';
+      this.feedbackNode.textContent = 'RUNE CALL — press the key of a rune you have recovered.';
+    } else {
+      this.feedbackNode.className = 'battle-feedback';
+      this.feedbackNode.textContent = ' ';
+    }
+  }
+
+  /** Resolve a key pressed while calling. */
+  fireCall(key) {
+    const runeId = key === ' ' ? 'tone1' : runeIdForKey(key);
+    const owned = runeId && getState().progress.runes[runeId];
+    this.calling = false;
+    this.root.classList.remove('is-calling');
+    this.keyboard.highlight([]);
+
+    if (!owned || !SPECIALS[runeId]) {
+      this.voice = VOICE_ON_FIZZLE;
+      sfx('wrong');
+      this.keyboard.flash(key, 'bad');
+      this.feedbackNode.className = 'battle-feedback is-bad';
+      this.feedbackNode.textContent = runeId
+        ? 'You have not recovered that rune. The voice scatters.'
+        : 'Nothing lives on that key. The voice scatters.';
+      this.renderBars();
+      this.updateHighlight();
+      return;
+    }
+
+    const state = getState();
+    const call = resolveCall(runeId, strengthOf(state.progress.runes[runeId]), state.player.atk);
+    this.voice = 0;
+    sfx('victory');
+    this.keyboard.flash(key, 'good');
+    this.shake = 10;
+    this.applyCall(call, runeId);
+    this.renderBars();
+    renderHearts(this.heartsNode);
+    this.updateHighlight();
+  }
+
+  applyCall(call, runeId) {
+    const glyph = runeById(runeId)?.glyph || SPECIALS[runeId].hanzi;
+    const color = EFFECTS[call.effect].color;
+    this.addFloater(`${glyph} ${call.name}`, 'player', color);
+    this.feedbackNode.className = 'battle-feedback is-call';
+
+    switch (call.effect) {
+      case 'strike':
+        this.damageEnemy(call.power);
+        this.feedbackNode.textContent = `${call.name}! ${call.power} damage.`;
+        break;
+      case 'drain':
+        this.damageEnemy(call.power);
+        update((s) => { s.player.hp = Math.min(s.player.maxHp, s.player.hp + (call.heal || 1)); });
+        this.feedbackNode.textContent = `${call.name}! ${call.power} damage, and a heart back.`;
+        break;
+      case 'mend':
+        update((s) => { s.player.hp = Math.min(s.player.maxHp, s.player.hp + call.power); });
+        this.feedbackNode.textContent = `${call.name}. ${call.power} heart${call.power === 1 ? '' : 's'} restored.`;
+        break;
+      case 'still':
+        this.timerMax += call.power;
+        this.timerMs += call.power;
+        this.feedbackNode.textContent = `${call.name}. The clock loosens.`;
+        break;
+      case 'guard':
+        this.shield = true;
+        this.feedbackNode.textContent = `${call.name}. The next blow will not land.`;
+        break;
+      case 'surge':
+        this.surge = call.power;
+        this.feedbackNode.textContent = `${call.name}! Your next ${call.power} hits count double.`;
+        break;
+      case 'reveal':
+        this.feedbackNode.textContent = `${call.name}. The answer was ${this.revealAnswer()}.`;
+        break;
+      default:
+        break;
+    }
+    if (this.enemyHp <= 0) setTimeout(() => this.end(true), 700);
+  }
+
+  /** A reveal call solves the question in front of you -- for damage, not credit. */
+  revealAnswer() {
+    const c = this.challenge;
+    if (!c) return '?';
+    const shown = grade(c, {}).expected;
+    this.damageEnemy(getState().player.atk);
+    this.paused = true;
+    setTimeout(() => {
+      if (this.finished || this.enemyHp <= 0) return;
+      this.paused = false;
+      this.nextChallenge();
+    }, 1200);
+    return shown;
+  }
+
+  damageEnemy(amount) {
+    this.enemyHp = Math.max(0, this.enemyHp - amount);
+    this.enemyFlash = 18;
+    this.addFloater(`-${amount}`, 'enemy', '#ffffff');
+  }
+
   speakPrompt() {
     if (!this.challenge?.speak) return;
     const ok = speak(this.challenge.speak);
@@ -430,6 +604,8 @@ class Battle {
     const fast = ms < this.challenge.parMs;
     let damage = state.player.atk + (fast ? 1 : 0) + Math.floor(this.combo / 3);
     if (this.hintUsed) damage = Math.max(1, damage - 1);
+    if (this.surge > 0) { damage *= 2; this.surge -= 1; }
+    this.voice = Math.min(VOICE_MAX, this.voice + (fast ? VOICE_PER_FAST : VOICE_PER_CORRECT));
 
     this.enemyHp = Math.max(0, this.enemyHp - damage);
     this.enemyFlash = 18;
@@ -456,6 +632,17 @@ class Battle {
 
   onWrong(result) {
     this.combo = 0;
+    if (this.shield) {
+      // A guard call spends itself here, and the blow simply does not land.
+      this.shield = false;
+      sfx('hit');
+      this.addFloater('BLOCKED', 'player', '#5aa9e6');
+      this.feedbackNode.className = 'battle-feedback is-call';
+      this.feedbackNode.textContent = `Turned aside. It was ${result.expected}.`;
+      this.keyboard.highlight(expectedKeys(this.challenge, this.composer));
+      setTimeout(() => { this.paused = false; this.nextChallenge(); }, 1400);
+      return;
+    }
     const dmg = this.def.atk || 1;
     sfx('wrong');
     this.playerFlash = 20;
@@ -520,6 +707,7 @@ class Battle {
     for (const f of this.floaters) { f.y += f.vy; f.life -= 1; }
     if (this.floaters.length) this.floaters = this.floaters.filter((f) => f.life > 0);
     if (this.paused || this.finished || !this.challenge) return;
+    if (this.calling) return;   // the clock waits while you choose a rune
 
     if (getState().settings.timers) {
       this.timerMs -= dt;
@@ -548,6 +736,13 @@ class Battle {
     this.enemyHpText.textContent = `${this.enemyHp}/${this.enemyMaxHp}`;
     this.comboNode.textContent = this.combo >= 2 ? `COMBO x${this.combo}` : '';
     this.comboNode.classList.toggle('is-hot', this.combo >= 5);
+
+    const ready = this.voice >= VOICE_MAX;
+    this.voiceFill.style.width = `${(this.voice / VOICE_MAX) * 100}%`;
+    this.voiceFill.classList.toggle('is-ready', ready);
+    this.voiceLabel.textContent = ready ? 'RUNE CALL — TAB' : 'VOICE';
+    this.callBtn.disabled = !ready && !this.calling;
+    this.callBtn.classList.toggle('is-ready', ready);
   }
 
   renderItems() {
@@ -668,6 +863,7 @@ class Battle {
   abandon() {
     if (this.finished) return;
     this.finished = true;
+    bus.emit('battle:ended', this);
     this.loop.stop();
     this.releaseModal?.();
     this.offs.forEach((off) => off());
@@ -680,6 +876,7 @@ class Battle {
   end(victory) {
     if (this.finished) return;
     this.finished = true;
+    bus.emit('battle:ended', this);
     this.loop.stop();
     this.releaseModal?.();
     this.offs.forEach((off) => off());

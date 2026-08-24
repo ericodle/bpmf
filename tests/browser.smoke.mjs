@@ -126,10 +126,15 @@ async function bump(page, dir) {
 /**
  * Answer the active challenge correctly, over and over, until `selector`
  * disappears. Returns true if it did.
+ *
+ * A victory banner counts as done even though the node lingers for a moment
+ * afterwards -- otherwise a slow teardown reads as a fight that was never won.
  */
 async function answerUntilGone(page, key, selector, maxAnswers) {
-  for (let i = 0; i < maxAnswers; i++) {
+  const deadline = Date.now() + maxAnswers * 1200;
+  for (let i = 0; i < maxAnswers && Date.now() < deadline; i++) {
     if (!(await page.locator(selector).count())) return true;
+    if (await page.locator('.battle-result.is-win').count()) return true;
     const solution = await page.evaluate(() => window.BPMF.solution());
     if (!solution) { await page.waitForTimeout(400); continue; }
 
@@ -148,7 +153,8 @@ async function answerUntilGone(page, key, selector, maxAnswers) {
     }
     await page.waitForTimeout(450);
   }
-  return !(await page.locator(selector).count());
+  return !(await page.locator(selector).count())
+    || (await page.locator('.battle-result.is-win').count()) > 0;
 }
 
 const run = async () => {
@@ -211,20 +217,74 @@ const run = async () => {
     const after = await page.evaluate(() => document.getElementById('stage').toDataURL().length);
     check('the world responds to walking', before !== after);
 
-    // --- learn a rune by stepping on it ---
-    const rune = await page.evaluate(() => window.BPMF.walkTo('rune'));
-    check('debug API can find a rune', !!rune);
-    await bump(page, rune.dir);
-    await page.waitForSelector('.rune-card', { timeout: 3000 });
-    check('walking onto a rune teaches it', true);
-    const cardGlyph = (await page.locator('.rune-card-glyph').textContent()).trim();
-    check('the rune card names the rune', cardGlyph.length === 1, cardGlyph);
-    check('the rune card gives the key', (await page.locator('.rune-card-key').textContent()).trim().length > 0);
-    await key('Space');
-    await page.waitForTimeout(500);
-    check('learning a rune earns a title', (await page.locator('.toast').count()) >= 1);
-    await page.waitForTimeout(300);
+    // --- a village: learn a rune from the people who keep it ---
+    const gate = await page.evaluate(() => window.BPMF.walkTo('village'));
+    check('the region has village gates', !!gate);
+    await bump(page, gate.dir);
+    await clearDialogs(page);
+    await page.waitForTimeout(400);
+    const villageName = await page.locator('#hud-zone').textContent();
+    check('bumping a gate enters the village', !/Bo Harbor/.test(villageName), villageName.trim());
+    const villagers = await page.evaluate(() =>
+      window.BPMF.entities().filter((e) => e.kind === 'npc').length);
+    check('the village has three neighbours', villagers === 3, `${villagers}`);
 
+    // Every villager teaches one thing: the sound, the key, the origin.
+    let spoken = 0;
+    for (let i = 0; i < 3; i++) {
+      const npc = await page.evaluate((n) => {
+        const list = window.BPMF.world().map.entities.filter((e) => e.kind === 'npc' && !e.removed);
+        const target = list[n];
+        if (!target) return null;
+        return window.BPMF.walkTo('npc') && { x: target.x, y: target.y };
+      }, i);
+      if (!npc) break;
+      const spot = await page.evaluate(({ x, y }) => {
+        const w = window.BPMF.world();
+        for (const [dx, dy, dir] of [[0, -1, 'down'], [0, 1, 'up'], [-1, 0, 'right'], [1, 0, 'left']]) {
+          const nx = x + dx; const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= w.map.width || ny >= w.map.height) continue;
+          if (['#', 'T', '~', '^', '%', 'o'].includes(w.map.terrain[ny][nx])) continue;
+          window.BPMF.teleport(nx, ny);
+          w.player.dir = dir;
+          return dir;
+        }
+        return null;
+      }, npc);
+      if (!spot) break;
+      await bump(page, spot);
+      if (await page.locator('.dialog').count()) { spoken += 1; await clearDialogs(page); }
+    }
+    check('villagers can be talked to', spoken >= 1, `${spoken} spoken to`);
+
+    // --- the trophy shrine ---
+    const shrine = await page.evaluate(() => window.BPMF.walkTo('shrine'));
+    check('the village has a trophy shrine', !!shrine);
+    await bump(page, shrine.dir);
+    await page.waitForSelector('.puzzle.is-trial', { timeout: 5000 });
+    check('the shrine sets a trial', true);
+    check('the trial shows the rune it guards',
+      (await page.locator('.trial-glyph').textContent()).trim().length > 0);
+    const passed = await answerUntilGone(page, key, '.puzzle', 30);
+    check('the trial can be passed', passed);
+    await clearDialogs(page);
+    await page.waitForTimeout(400);
+    const learned = await page.evaluate(() =>
+      Object.keys(window.BPMF.state().progress.runes).length);
+    check('passing the trial recovers the rune', learned >= 1, `${learned} known`);
+
+    // --- back out to the region ---
+    const out = await page.evaluate(() => window.BPMF.walkTo('exit'));
+    check('the village has a road out', !!out);
+    await bump(page, out.dir);
+    await clearDialogs(page);
+    await page.waitForTimeout(500);
+    check('the road out returns you to the region',
+      /Bo Harbor/.test(await page.locator('#hud-zone').textContent()));
+    const titles = await page.evaluate(() => window.BPMF.state().progress.achievements);
+    check('recovering a rune earns a title', titles.includes('firstRune'), titles.join(', '));
+
+    // --- a full battle, answered correctly ---
     // --- a full battle, answered correctly ---
     const foeSpot = await page.evaluate(() => window.BPMF.walkTo('foe'));
     check('debug API can find a foe', !!foeSpot);
@@ -270,6 +330,39 @@ const run = async () => {
     await page.waitForTimeout(2000);
     const bossHp = await page.locator('.bar-text').first().textContent();
     check('the boss has more HP than a foe', Number(bossHp.split('/')[1]) >= 6, bossHp);
+    // --- Rune Call ---
+    const filled = await page.evaluate(() => window.BPMF.fillVoice());
+    check('the Voice meter can fill', filled);
+    await page.waitForTimeout(300);
+    check('a full meter offers a Rune Call',
+      (await page.locator('.battle .bar-voice.is-ready').count()) === 1);
+    await page.keyboard.press('Tab');
+    await page.waitForTimeout(300);
+    check('Tab opens the Rune Call', (await page.locator('.battle.is-calling').count()) === 1);
+    const callKey = await page.evaluate(() => {
+      const known = Object.keys(window.BPMF.state().progress.runes);
+      const map = { tone1: ' ', tone2: '6', tone3: '3', tone4: '4', tone5: '7' };
+      for (const id of known) {
+        if (map[id]) return map[id];
+        const el = document.querySelector(`.battle .kbd-key[data-key]`);
+        if (el) {
+          const found = [...document.querySelectorAll('.battle .kbd-key')]
+            .find((k) => k.getAttribute('aria-label')?.includes(id));
+          if (found) return found.dataset.key;
+        }
+      }
+      return null;
+    });
+    check('a recovered rune can be called', !!callKey, callKey || 'none found');
+    if (callKey) {
+      await page.keyboard.press(callKey === ' ' ? 'Space' : callKey);
+      await page.waitForTimeout(500);
+      const after = await page.evaluate(() => window.BPMF.battle()?.voice ?? -1);
+      check('calling a rune spends the meter', after === 0, `voice ${after}`);
+      check('the call is announced',
+        /[A-Z]/.test(await page.locator('.battle .battle-feedback').first().textContent()));
+    }
+
     const bossWon = await answerUntilGone(page, key, '.battle', 90);
     check('the boss can be beaten', bossWon);
     await page.waitForTimeout(2200);

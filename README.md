@@ -3,13 +3,17 @@
 A pixel RPG that teaches you **bopomofo** (zhuyin fuhao, ㄅㄆㄇㄈ) and, more
 importantly, **where every rune lives on a real Taiwanese keyboard**.
 
-You wash ashore on an archipelago that has lost its voice. Thirty-seven runes
-are scattered across ten islands. You get them back by recognizing them,
-sounding them out, and eventually typing whole Mandarin words the way anyone in
-Taipei types them: initial, medial, final, tone key.
+You wash ashore on an archipelago that has lost its voice. Every rune is kept by
+a village, and every village is built out of that rune's own history: ㄅ comes
+from 勹, "to wrap", so ㄅ's village is a street of porters who wrap everything
+twice. You learn the rune from the people who live there — one gives you the
+sound, one the key, one the origin — and then prove it at their trophy shrine.
 
-The mechanic *is* the skill. There is no separate "lesson" screen — you learn a
-rune by picking it up, and you keep it by using it in a fight.
+Win the trophy and the rune becomes a **Rune Call**: a special move you unleash
+in battle by typing its key. Learning ㄅ teaches you to wrap; calling it wraps
+you in cloth and turns a blow. The mnemonic and the move are the same thing.
+
+The mechanic *is* the skill. There is no separate "lesson" screen.
 
 ```
 npm start                  # python3 -m http.server 8000
@@ -23,7 +27,9 @@ disk does *not* work: browsers refuse to load ES modules over `file://`.)
 
 | | |
 |---|---|
-| **10 zones** | Bo Harbor → Knife Terrace → Cliffside Kilns → Vine Pagoda → Retroflex Ruins → Salt Flats → Nasal Heights → Moon Cistern → Tone Temple → The Great Lexicon |
+| **10 regions** | Bo Harbor → Knife Terrace → Cliffside Kilns → Vine Pagoda → Retroflex Ruins → Salt Flats → Nasal Heights → Moon Cistern → Tone Temple → The Great Lexicon |
+| **42 villages** | One per rune, themed on its origin character, with three neighbours who each teach a different part of it |
+| **42 Rune Calls** | Every recovered rune becomes a limit break — strike, guard, mend, still, reveal, drain or surge |
 | **42 runes** | All 37 zhuyin symbols plus the 5 tones, each with its key, its origin character, and a mnemonic |
 | **6 drills** | strike the key · sound to key · spell the sound · name the tone · type the word · type the sentence |
 | **204 words** | Real vocabulary, gated so a word only appears once you know every rune in it |
@@ -60,7 +66,7 @@ you can type it in Microsoft Bopomofo tomorrow.
 | Arrows / WASD | Walk. Walk into things to talk, open, or fight them |
 | Space / Enter | Talk, advance dialog, and *tone 1* while typing |
 | Esc | Pause menu (spellbook, chart, dojo, map, records, settings) |
-| Tab | Spend a drop of ink for a hint during a fight |
+| Tab | Rune Call when the Voice meter is lit; a drop of ink for a hint when it is not |
 | Backspace | Undo the last rune you typed |
 | M / I / H | World map · spellbook · "where do I go next?" |
 
@@ -80,7 +86,7 @@ a file from **Settings → Export save**.
 ## Development
 
 ```
-npm test              # 207 unit tests: data integrity, IME, SRS, map reachability
+npm test              # 269 unit tests: data, IME, SRS, villages, calls, reachability
 npm run test:browser  # 60+ checks: a headless playthrough from title to ending
 npm start             # static server on :8000
 ```

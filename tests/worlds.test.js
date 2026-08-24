@@ -61,13 +61,12 @@ for (const zone of ZONES) {
     }
   });
 
-  test(`zone ${zone.id} places every rune it teaches`, () => {
+  test(`zone ${zone.id} has a village for every rune it teaches`, () => {
     const map = loadMap(zone);
-    const placed = map.entities.filter((e) => e.kind === 'rune').map((e) => e.glyph);
-    assert.deepEqual(placed.sort(), [...zone.teaches].sort());
-    const tonesPlaced = map.entities.filter((e) => e.kind === 'toneRune').map((e) => e.tone);
-    assert.deepEqual(tonesPlaced.sort(), [...zone.tones].sort(),
-      `zone ${zone.id} must place a rune for every tone it introduces`);
+    const placed = map.entities.filter((e) => e.kind === 'village').map((e) => e.rune);
+    const expected = [...zone.teaches, ...zone.tones.map((t) => `tone${t}`)];
+    assert.deepEqual(placed.sort(), expected.sort(),
+      `zone ${zone.id} must have one village per rune it introduces`);
   });
 
   test(`zone ${zone.id} has exactly one gate, boss and portal`, () => {
@@ -80,14 +79,14 @@ for (const zone of ZONES) {
     assert.ok(count('sign') >= 1, 'at least one sign');
   });
 
-  test(`zone ${zone.id} is completable: runes and gate reachable, portal beyond it`, () => {
+  test(`zone ${zone.id} is completable: villages and gate reachable, portal beyond it`, () => {
     const map = loadMap(zone);
     const before = reachable(map);
     const key = (e) => `${e.x},${e.y}`;
 
     for (const e of map.entities) {
-      if (e.kind !== 'rune' && e.kind !== 'toneRune') continue;
-      assert.ok(before.has(key(e)), `rune ${e.glyph || e.tone} at ${key(e)} is walled off`);
+      if (e.kind !== 'village') continue;
+      assert.ok(before.has(key(e)), `village ${e.rune} at ${key(e)} is walled off`);
     }
     const gate = map.entities.find((e) => e.kind === 'gate');
     assert.ok(before.has(key(gate)), 'the gate cannot be reached');

@@ -30,8 +30,11 @@ src/
     zhuyin.js         the 37 symbols + 5 tones -- the single source of truth
     keyboard.js       the 大千 layout and key normalization
     vocabulary.js     152 words + phrases + tone minimal pairs
-    worlds.js         10 zones: ASCII maps, legends, foes, bosses, items,
-                      per-zone foe tints and the timer ramp
+    worlds.js         10 REGIONS: ASCII maps, village gates, foes, bosses,
+                      items, per-region foe tints and the timer ramp
+    villages.js       42 villages -- one per rune, themed on its etymology
+    villageLayouts.js 9 reusable village shapes (20x14)
+    specials.js       42 Rune Calls and the seven effects they draw on
     story.js          every line of dialog and every cutscene
     achievements.js   the titles, as pure predicates over the save
   core/               state and services, no DOM knowledge
@@ -50,6 +53,7 @@ src/
     input.js          keyboard/touch, with an explicit input mode
   game/               the actual game
     overworld.js      walking, bumping, entity interaction, rendering
+    village.js        builds a village into a zone-shaped object
     battle.js         the RPG combat loop around a drill
     puzzle.js         gate challenges (no HP at stake)
     challenges.js     generates and grades all six drills
@@ -86,13 +90,18 @@ docs/                 architecture, curriculum, content authoring
    its registration silently eats every future Escape press — which is exactly
    the bug that made changing zones mid-dialog lock the pause menu forever.
 
-6. **Text lives in `data/story.js`.** Zones refer to cutscenes by id. Do not
-   inline prose into game logic.
+6. **Text lives in `data/story.js` and `data/villages.js`.** Zones refer to
+   cutscenes by id. Do not inline prose into game logic.
 
-7. **Sprites are 16x16 (bosses 24x24), rows equal length, characters from
+7. **A village authors FLAVOR, never TEACHING.** The sound, the key and the
+   origin in villager dialog are generated from `zhuyin.js` at build time
+   (`villagerLines`). Never hand-write "ㄅ is on the 1 key" into a village --
+   correct the data and all forty-two villages correct themselves.
+
+8. **Sprites are 16x16 (bosses 24x24), rows equal length, characters from
    `PAL` in pixel.js.** `tests/sprites.test.js` fails loudly otherwise.
 
-8. **Keep American spelling** in code, comments and UI copy.
+9. **Keep American spelling** in code, comments and UI copy.
 
 ## Testing
 
@@ -150,6 +159,20 @@ generator.
 `ZONE_TIMER_SCALE`; add its music theme in `ZONE_MUSIC` (overworld.js) and a
 terrain palette in `TERRAIN_PALETTES` (pixel.js); write its cutscenes in
 `story.js`. The tests will hold you to the invariants.
+
+**Edit a village** → `src/data/villages.js`. Author its trade, three villagers
+with one flavor line each, a notice board and a trophy line. Pick a layout from
+`villageLayouts.js`. Do not write teaching content -- see rule 7. The tests
+check line lengths, that neighbouring villages do not share a shape, and that
+every village builds into a fully walkable map.
+
+**Add a village layout** → `src/data/villageLayouts.js`. 20x14, exactly one each
+of `@ P X S C 1 2 3`, everything reachable from `@`.
+
+**Change a Rune Call** → `src/data/specials.js`. Pick one of the seven effects
+in `EFFECTS`; the power scales with mastery in `resolveCall`. Keep the move tied
+to the rune's origin character -- that link is the whole reason the system
+exists, and a call that does not follow from the etymology is just a button.
 
 **Add an achievement** → append to `ACHIEVEMENTS` in `src/data/achievements.js`.
 It is a pure predicate over the save, checked on every state change, so nothing

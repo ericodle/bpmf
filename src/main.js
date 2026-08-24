@@ -15,6 +15,7 @@ import { createScreen, rect, circle, dither, drawText, hasZhuyinFont } from './e
 import { sprite } from './engine/sprites.js';
 import { createLoop } from './engine/loop.js';
 import { Overworld } from './game/overworld.js';
+import { makeVillageZone } from './game/village.js';
 import { renderHearts } from './ui/hud.js';
 import { showDialog, showCutscene } from './ui/dialog.js';
 import { CUTSCENES, TAGLINES } from './data/story.js';
@@ -31,6 +32,8 @@ import { installDebugApi } from './core/debug.js';
 const dom = {};
 let world = null;
 let titleLoop = null;
+/** The zone currently on screen -- a region, or a village inside one. */
+let scene = null;
 
 function boot() {
   dom.app = document.getElementById('app');
@@ -80,6 +83,7 @@ function boot() {
 function showTitle() {
   world?.stop();
   world = null;
+  scene = null;
   dismissAllModals();
   dom.game.classList.add('is-hidden');
   dom.title.classList.remove('is-hidden');
@@ -336,6 +340,8 @@ function showZoneCard(zone) {
 }
 
 async function enterZone(zoneId) {
+  const region = ZONE_BY_ID.get(zoneId);
+  if (!region) return;
   stopTitleScene();
   dom.title.classList.add('is-hidden');
   dom.game.classList.remove('is-hidden');
@@ -343,12 +349,42 @@ async function enterZone(zoneId) {
   clear(dom.overlay);
 
   world?.stop();
-  await showZoneCard(ZONE_BY_ID.get(zoneId));
+  scene = region;
+  await showZoneCard(region);
   world = new Overworld({
     host: dom.overlay,
     canvas: dom.stage,
-    zoneId,
+    zone: region,
     onZoneCleared: (id) => onZoneCleared(id),
+    onEnterVillage: (runeId) => enterVillage(runeId, region),
+    onHudChange: () => refreshHud(),
+  });
+  refreshHud();
+  await world.start();
+  refreshHud();
+}
+
+/**
+ * Walk into a village.
+ *
+ * The village is a pseudo-zone built from the rune's own content, wearing the
+ * colors of the region it stands in; leaving drops you back on the region map
+ * where you were.
+ */
+async function enterVillage(runeId, region) {
+  const villageZone = makeVillageZone(runeId, region);
+  if (!villageZone) return;
+  dismissAllModals();
+  clear(dom.overlay);
+  world?.stop();
+  scene = villageZone;
+  await showZoneCard(villageZone);
+  world = new Overworld({
+    host: dom.overlay,
+    canvas: dom.stage,
+    zone: villageZone,
+    region,
+    onExitVillage: () => enterZone(region.id),
     onHudChange: () => refreshHud(),
   });
   refreshHud();
@@ -444,12 +480,17 @@ function checkAchievements() {
 
 function refreshHud() {
   const state = getState();
-  const zone = ZONE_BY_ID.get(state.progress.currentZone);
-  if (zone) {
-    dom.hudZone.textContent = `${zone.hanzi} ${zone.name}`;
-    const runes = zoneRuneIds(zone);
-    const have = runes.filter((r) => state.progress.runes[r]).length;
-    dom.hudRunes.textContent = runes.length ? `${have}/${runes.length} runes` : '';
+  const region = ZONE_BY_ID.get(state.progress.currentZone);
+  const here = scene || region;
+  if (here) {
+    dom.hudZone.textContent = `${here.hanzi} ${here.name}`;
+    if (here.isVillage) {
+      dom.hudRunes.textContent = state.progress.runes[here.rune] ? 'rune recovered' : 'rune unclaimed';
+    } else {
+      const runes = zoneRuneIds(here);
+      const have = runes.filter((r) => state.progress.runes[r]).length;
+      dom.hudRunes.textContent = runes.length ? `${have}/${runes.length} villages` : '';
+    }
   }
   renderHearts(dom.hudHearts);
   dom.hudLevel.textContent = `Lv ${state.player.level}`;

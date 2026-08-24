@@ -33,9 +33,35 @@ Learn one column and you have learned a phonological family. That correspondence
 is the spine of the game: **each zone is a column**, and the world map draws every
 zone's keys as keycaps so the pattern is impossible to miss.
 
+## How a rune is met
+
+Exactly once, in the village that keeps it, in four beats:
+
+1. **The gate.** A village on the region map flies the banner of its rune. You
+   can see what is inside before you go in, and the banner greys out once you
+   have it.
+2. **The neighbours.** Three villagers, always in the same order: the first
+   gives the sound and an example word, the second gives the key, the third
+   gives the origin character and the mnemonic. Two villages in and a player
+   knows who to ask for what.
+3. **The shrine.** Three questions, in the order they were taught: press its
+   key, hear its sound and press its key, spell its sound in letters. A wrong
+   answer repeats that question rather than restarting — this is the moment the
+   rune is being learned, not an exam.
+4. **The trophy.** The rune enters your spellbook and becomes a Rune Call.
+
+The village's whole identity comes from the rune's origin character, so the
+flavor and the mnemonic are the same fact told twice. ㄅ is from 勹, "to wrap":
+its village is a street of porters, its notice board says all goods wrapped and
+no goods opened, and its Rune Call wraps you in cloth to turn a blow. A player
+who remembers the porter who once wrapped a goat remembers 勹, and remembers ㄅ.
+
 ## Zone order
 
-| # | Zone | Teaches | Tones | Keys |
+Each zone is a **region**: a hub with one village per rune it introduces, a gate,
+and a boss.
+
+| # | Region | Teaches | Tones | Keys |
 |---|---|---|---|---|
 | 1 | Bo Harbor | ㄅ ㄆ ㄇ ㄈ ㄚ | 1, 4 | `1 Q A Z 8` |
 | 2 | Knife Terrace | ㄉ ㄊ ㄋ ㄌ ㄛ ㄜ | 2, 3 | `2 W S X I K` |

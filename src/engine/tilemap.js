@@ -59,7 +59,7 @@ export function entityAt(map, x, y) {
 }
 
 /** Entities that physically stop the player until resolved. */
-export const BLOCKING_KINDS = new Set(['gate', 'boss', 'npc', 'sign', 'chest']);
+export const BLOCKING_KINDS = new Set(['gate', 'boss', 'npc', 'sign', 'chest', 'village', 'shrine']);
 
 export function isBlocked(map, x, y, { openGates = new Set() } = {}) {
   if (isSolidTile(map, x, y)) return true;

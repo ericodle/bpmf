@@ -45,12 +45,12 @@ test('a closed gate blocks and an open one does not', () => {
   assert.equal(isBlocked(map, gate.x, gate.y, { openGates: new Set([gate.marker]) }), false);
 });
 
-test('runes and portals do not block the player', () => {
+test('a portal is walked onto; a village is walked into', () => {
   const map = loadMap(zone);
-  const rune = map.entities.find((e) => e.kind === 'rune');
+  const village = map.entities.find((e) => e.kind === 'village');
   const portal = map.entities.find((e) => e.kind === 'portal');
-  assert.equal(isBlocked(map, rune.x, rune.y), false);
-  assert.equal(isBlocked(map, portal.x, portal.y), false);
+  assert.equal(isBlocked(map, portal.x, portal.y), false, 'portals are stepped on');
+  assert.equal(isBlocked(map, village.x, village.y), true, 'villages are entered by bumping');
 });
 
 test('reachable stops at solid terrain', () => {

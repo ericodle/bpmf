@@ -13,7 +13,10 @@ import { getState } from '../core/store.js';
 import { setMode, getMode } from '../engine/input.js';
 import { sfx } from '../core/audio.js';
 
-const PORTRAITS = { ink: 'npc_ink', zhu: 'npc_zhu', lin: 'npc_lin', player: 'player_down', hush: 'shade' };
+const PORTRAITS = {
+  ink: 'npc_ink', zhu: 'npc_zhu', lin: 'npc_lin',
+  player: 'player_down', hush: 'shade', villager: 'npc_villager',
+};
 
 /**
  * Show a sequence of lines. Resolves when the player dismisses the last one.
@@ -59,10 +62,13 @@ export function showDialog(host, lines, opts = {}) {
 
     function renderLine() {
       const line = normalized[index];
-      const who = line.speaker ? CHARACTERS[line.speaker] : null;
+      // A named villager overrides the cast list: villages have their own people.
+      const who = line.name
+        ? { name: line.name, hanzi: '', color: line.color || '#ded3f2' }
+        : (line.speaker ? CHARACTERS[line.speaker] : null);
       clear(portrait);
       if (who) {
-        const spriteName = PORTRAITS[line.speaker];
+        const spriteName = PORTRAITS[line.speaker] || 'villager';
         const cv = spriteName ? sprite(spriteName) : null;
         if (cv) {
           const scaled = document.createElement('canvas');

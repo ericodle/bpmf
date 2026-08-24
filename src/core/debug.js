@@ -13,6 +13,8 @@
  *   BPMF.walkTo('foe')        step next to the first entity of a kind
  *   BPMF.expected()           the key(s) the active challenge is waiting for
  *   BPMF.learnAll()           grant every rune, for testing late-game content
+ *   BPMF.battle()             the fight on screen
+ *   BPMF.fillVoice()          fill the Voice meter so a Rune Call is ready
  */
 
 import { bus } from './events.js';
@@ -22,7 +24,10 @@ import { emptyRecord } from './srs.js';
 import { modalDepth, dismissAllModals } from '../ui/dom.js';
 
 let lastAsked = null;
+let liveBattle = null;
 bus.on('challenge:asked', (payload) => { lastAsked = payload; });
+bus.on('battle:started', (battle) => { liveBattle = battle; });
+bus.on('battle:ended', () => { liveBattle = null; });
 
 export function debugEnabled() {
   try {
@@ -48,7 +53,7 @@ export function installDebugApi({ getWorld, enterZone }) {
     entities() {
       const w = getWorld();
       return w ? w.map.entities.filter((e) => !e.removed)
-        .map(({ kind, marker, x, y, glyph, foe, boss, item }) => ({ kind, marker, x, y, glyph, foe, boss, item })) : [];
+        .map(({ kind, marker, x, y, glyph, rune, foe, boss, item }) => ({ kind, marker, x, y, glyph, rune, foe, boss, item })) : [];
     },
 
     player() {
@@ -114,6 +119,16 @@ export function installDebugApi({ getWorld, enterZone }) {
     },
 
     modals: () => modalDepth(),
+
+    /** The fight currently on screen, if any. */
+    battle: () => liveBattle,
+    /** Fill the Voice meter, to test Rune Calls without grinding for them. */
+    fillVoice() {
+      if (!liveBattle) return false;
+      liveBattle.voice = 100;
+      liveBattle.renderBars();
+      return true;
+    },
     dismissModals: () => { dismissAllModals(); return true; },
 
     /** Mark the current zone's gate open and its boss down, for testing endings. */

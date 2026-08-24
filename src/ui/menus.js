@@ -16,6 +16,7 @@ import { createKeyboardView } from './keyboardView.js';
 import { strengthOf, isMastered } from '../core/srs.js';
 import { ZONES, zoneRuneIds } from '../data/worlds.js';
 import { ACHIEVEMENTS } from '../data/achievements.js';
+import { SPECIALS, EFFECTS, describeCall } from '../data/specials.js';
 import { CHARACTERS } from '../data/story.js';
 
 /**
@@ -162,8 +163,31 @@ function showRuneDetail(host, rune) {
         ? `${rec.correct}/${rec.seen} correct  ·  box ${rec.box}/5  ·  ${rec.avgMs ? `${(rec.avgMs / 1000).toFixed(1)}s avg` : '-'}`
         : 'Not practiced yet'),
     ),
+    callCard(isTone ? `tone${rune.number}` : rune.glyph, !!rec),
   );
   return openPanel(host, { title: isTone ? `Tone ${rune.number}` : rune.glyph, body });
+}
+
+/**
+ * The Rune Call panel.
+ *
+ * Shown greyed out until the rune is recovered, because half the point of a
+ * village is wanting the thing it keeps.
+ */
+function callCard(runeId, known) {
+  const special = SPECIALS[runeId];
+  if (!special) return null;
+  const state = getState();
+  const effect = EFFECTS[special.effect];
+  return el('div', { class: `call-card ${known ? '' : 'is-locked'}` },
+    el('span', { class: 'call-hanzi', style: { color: effect.color } }, known ? special.hanzi : '？'),
+    el('div', { class: 'call-body' },
+      el('strong', {}, known ? `${special.name} — Rune Call` : 'Rune Call — locked'),
+      el('p', {}, known ? special.blurb : 'Recover this rune to learn what it does.'),
+      known ? el('p', { class: 'call-effect', style: { color: effect.color } },
+        describeCall(runeId, strengthOf(state.progress.runes[runeId]), state.player.atk)) : null,
+    ),
+  );
 }
 
 // --- reference chart ------------------------------------------------------

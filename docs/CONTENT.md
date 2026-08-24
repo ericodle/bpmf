@@ -129,6 +129,71 @@ placed; spawn on walkable ground; all runes and the gate reachable from the
 spawn; portal and boss reachable **only** once the gate opens; every foe, boss,
 item, cutscene and palette actually exists; bosses get tougher zone by zone.
 
+## A village
+
+`src/data/villages.js`, one entry per rune.
+
+```js
+'ㄅ': v('Bundle Row', '勹街', 'market',
+  'porters who wrap everything they carry, and then wrap it again',
+  [['Old Bao', '包伯', 'I have wrapped fish, lamps, and once a goat. The goat did not enjoy it.'],
+   ['Knot', '結妹', 'Everything leaves here in cloth. Even the complaints.'],
+   ['The Weigher', '秤公', 'Argue with me before it is wrapped. After, it is too late.']],
+  'BUNDLE ROW — all goods wrapped. No goods opened.',
+  'Every porter sets down their load at once, and the shrine lets go of its rune.'),
+```
+
+Two rules make this work:
+
+**Take the theme from the origin character.** ㄅ is from 勹, "to wrap", so the
+village wraps things. That is not decoration — it is the mnemonic, told as a
+place. A village themed on something unrelated to its rune is worse than no
+village at all, because it gives the player a memory that leads nowhere.
+
+**Author flavor, never teaching.** Do not write "ㄅ is on the 1 key" into a
+villager's line. `villagerLines()` appends the sound, the key and the origin
+from `zhuyin.js`, in that fixed order (villager 1 sound, 2 key, 3 origin). Your
+job is the goat.
+
+Keep villager lines under about 110 characters so they fit the box.
+
+*Tested*: every rune has a village; every village is complete and points at a
+real layout; names are unique; neighbouring villages do not share a shape
+(except the five tone bells and ㄜ's deliberate sister village); the dialog
+actually contains the sound, the key and the origin, in order; every village
+builds into a map where all seven entities are reachable.
+
+## A village layout
+
+`src/data/villageLayouts.js`. 20x14, exactly one each of:
+
+```
+@ arrival   P the road out   X the trophy shrine
+S notice board   C a gift   1 2 3 the three neighbours
+```
+
+Everything must be reachable from `@` by flood fill. Layouts are shared, so make
+each one a distinctly different *kind of place* — a market street reads nothing
+like a terraced farm, and that is what stops forty-two villages blurring.
+
+## A Rune Call
+
+`src/data/specials.js`.
+
+```js
+'ㄅ': { name: 'Wrapping', hanzi: '勹', effect: 'guard',
+        blurb: 'Cloth goes round you and the blow slides off.' },
+```
+
+Seven effects exist (`strike guard mend still reveal drain surge`) and
+`resolveCall()` scales each by the player's mastery of that rune. Pick the one
+that *follows from the etymology*: 力 is strength, so ㄌ hits; 凵 is an open
+vessel, so ㄩ restores. A call that does not follow from the origin is just a
+button with a Chinese name on it.
+
+*Tested*: every rune has a call, names are unique, all seven effects are used,
+and a call gets stronger as mastery rises.
+
 ## A foe or a boss
 
 Foes are archetypes in `FOE_TYPES`, bound to one drill:
