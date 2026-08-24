@@ -1,0 +1,721 @@
+/**
+ * The overworld: walking around a zone and bumping into things.
+ *
+ * Movement is grid-based with a short tween between tiles, which is what makes
+ * a 16px world feel like an RPG rather than a spreadsheet. Everything that
+ * blocks a tile is interacted with by walking into it -- there is no separate
+ * "use" verb to remember, and it works identically with a thumb on a d-pad.
+ *
+ * The scene owns no persistent state of its own: what has been collected,
+ * whether the gate is open and whether the boss is down all live in the save,
+ * so closing the tab mid-zone loses nothing but your position.
+ */
+
+import { createScreen, drawSprite, drawText, textWidth, rect, dither, TILE } from '../engine/pixel.js';
+import { sprite, playerSprite, bossSprite } from '../engine/sprites.js';
+import { tile as terrainTile, tileHash } from '../engine/tiles.js';
+import { loadMap, isSolidTile, entityAt } from '../engine/tilemap.js';
+import { createLoop } from '../engine/loop.js';
+import { heldDirs, setMode, clearHeld } from '../engine/input.js';
+import { bus } from '../core/events.js';
+import { getState, update, zoneState, xpForLevel } from '../core/store.js';
+import { sfx, speak, playMusic } from '../core/audio.js';
+import { runeById } from '../data/zhuyin.js';
+import { ZONE_BY_ID, zoneRuneIds, runesUpTo, ITEMS, BOSSES } from '../data/worlds.js';
+import { CUTSCENES } from '../data/story.js';
+import { exampleWordFor } from '../data/vocabulary.js';
+import { showDialog, showCutscene, showRuneCard } from '../ui/dialog.js';
+import { startBattle } from './battle.js';
+import { runPuzzle } from './puzzle.js';
+
+const MOVE_MS = 130;
+const FOE_STEP_MS = 900;
+
+const ZONE_MUSIC = {
+  1: 'harbor', 2: 'terrace', 3: 'kiln', 4: 'pagoda', 5: 'ruins',
+  6: 'salt', 7: 'heights', 8: 'cistern', 9: 'temple', 10: 'lexicon',
+};
+
+export class Overworld {
+  /**
+   * @param {object} opts
+   * @param {HTMLElement} opts.host     overlay host for battles and dialogs
+   * @param {HTMLCanvasElement} opts.canvas
+   * @param {number} opts.zoneId
+   * @param {(zoneId:number)=>void} opts.onZoneCleared
+   * @param {()=>void} opts.onGameOver
+   * @param {()=>void} opts.onHudChange
+   */
+  constructor(opts) {
+    this.opts = opts;
+    this.zone = ZONE_BY_ID.get(opts.zoneId);
+    this.map = loadMap(this.zone);
+    this.busy = false;
+    this.frame = 0;
+    this.offs = [];
+    this.messages = [];
+
+    const saved = zoneState(this.zone.id);
+    this.taken = new Set(saved.taken || []);
+    this.gateOpen = !!saved.gateOpen;
+    this.bossDefeated = !!saved.bossDefeated;
+
+    // Entities the save says are gone stay gone.
+    for (const e of this.map.entities) {
+      if (this.taken.has(e.marker)) e.removed = true;
+      if (e.kind === 'gate' && this.gateOpen) e.opened = true;
+      if (e.kind === 'boss' && this.bossDefeated) e.removed = true;
+    }
+
+    this.player = {
+      tx: this.map.spawn.x, ty: this.map.spawn.y,
+      px: this.map.spawn.x * TILE, py: this.map.spawn.y * TILE,
+      dir: 'down', moving: false, from: null, to: null, t: 0, step: 0,
+    };
+
+    this.foes = this.map.entities
+      .filter((e) => e.kind === 'foe' && !e.removed)
+      .map((e) => ({
+        entity: e, tx: e.x, ty: e.y, px: e.x * TILE, py: e.y * TILE,
+        homeX: e.x, homeY: e.y, cooldown: 400 + Math.random() * 900,
+        moving: false, from: null, to: null, t: 0,
+      }));
+
+    this.camera = { x: 0, y: 0 };
+  }
+
+  // --- lifecycle ----------------------------------------------------------
+
+  async start() {
+    this.screen = createScreen(this.opts.canvas);
+    this.fit();
+    this.resizeHandler = () => this.fit();
+    window.addEventListener('resize', this.resizeHandler);
+
+    this.loop = createLoop({
+      update: (dt) => this.update(dt),
+      render: () => this.render(),
+    });
+    this.loop.start();
+
+    this.offs.push(bus.on('input:interact', () => this.interactAhead()));
+    this.offs.push(bus.on('input:hint', () => this.showZoneHint()));
+
+    update((s) => {
+      const zs = s.progress.zones[this.zone.id] || (s.progress.zones[this.zone.id] = { taken: [], gateOpen: false, bossDefeated: false, visits: 0 });
+      zs.visits += 1;
+      s.progress.currentZone = this.zone.id;
+      s.progress.furthestZone = Math.max(s.progress.furthestZone, this.zone.id);
+    });
+
+    playMusic(ZONE_MUSIC[this.zone.id] || 'harbor');
+    setMode('overworld');
+
+    await this.playCutsceneOnce(this.zone.openCutscene);
+    this.pushMessage(`${this.zone.name} -- ${this.zone.subtitle}`, 4000);
+    this.opts.onHudChange?.();
+  }
+
+  stop() {
+    this.loop?.stop();
+    this.offs.forEach((off) => off());
+    this.offs = [];
+    window.removeEventListener('resize', this.resizeHandler);
+    clearHeld();
+  }
+
+  fit() {
+    const wrap = this.opts.canvas.parentElement;
+    const availW = (wrap?.clientWidth || 640) - 16;
+    // Measure from the top of the stage to the bottom of the window rather than
+    // guessing a fraction, so the world gets every whole pixel-scale it can.
+    const top = wrap?.getBoundingClientRect().top ?? 80;
+    const reserved = document.getElementById('touch-controls')?.offsetHeight || 0;
+    const availH = Math.max(192, window.innerHeight - top - reserved - 28);
+    this.screen.resize(availW, availH, 5);
+  }
+
+  async playCutsceneOnce(id) {
+    if (!id) return;
+    const state = getState();
+    if (state.progress.seenCutscenes.includes(id)) return;
+    const scene = CUTSCENES[id];
+    if (!scene) return;
+    update((s) => { s.progress.seenCutscenes.push(id); });
+    setMode('locked');
+    await showCutscene(this.opts.host, scene);
+    setMode('overworld');
+  }
+
+  // --- update -------------------------------------------------------------
+
+  update(dt) {
+    this.frame += 1;
+    this.tickMessages(dt);
+    if (this.busy) return;
+
+    this.updatePlayer(dt);
+    this.updateFoes(dt);
+    this.updateCamera();
+  }
+
+  updatePlayer(dt) {
+    const p = this.player;
+    if (p.moving) {
+      p.t += dt;
+      const k = Math.min(1, p.t / MOVE_MS);
+      p.px = p.from.x * TILE + (p.to.x - p.from.x) * TILE * k;
+      p.py = p.from.y * TILE + (p.to.y - p.from.y) * TILE * k;
+      if (k >= 1) {
+        p.moving = false;
+        p.tx = p.to.x; p.ty = p.to.y;
+        p.px = p.tx * TILE; p.py = p.ty * TILE;
+        p.step = (p.step + 1) % 4;
+        this.onArrive();
+      }
+      return;
+    }
+
+    const dirs = heldDirs();
+    if (!dirs.length) return;
+    const dir = dirs[dirs.length - 1];
+    p.dir = dir;
+    const [dx, dy] = DIRS[dir];
+    const nx = p.tx + dx;
+    const ny = p.ty + dy;
+
+    if (this.tryEnter(nx, ny)) {
+      p.moving = true;
+      p.t = 0;
+      p.from = { x: p.tx, y: p.ty };
+      p.to = { x: nx, y: ny };
+      if (this.frame % 8 === 0) sfx('step');
+    }
+  }
+
+  /** @returns {boolean} whether the player may start moving into this cell */
+  tryEnter(x, y) {
+    if (x < 0 || y < 0 || x >= this.map.width || y >= this.map.height) return false;
+    if (isSolidTile(this.map, x, y)) return false;
+
+    const foe = this.foes.find((f) => f.tx === x && f.ty === y && !f.entity.removed);
+    if (foe) { this.startFoeBattle(foe); return false; }
+
+    const e = entityAt(this.map, x, y);
+    if (!e) return true;
+
+    switch (e.kind) {
+      case 'gate':
+        if (this.gateOpen) return true;
+        this.openGate(e);
+        return false;
+      case 'boss':
+        this.startBossBattle(e);
+        return false;
+      case 'npc':
+        this.talkTo(e);
+        return false;
+      case 'sign':
+        this.readSign(e);
+        return false;
+      case 'chest':
+        this.openChest(e);
+        return false;
+      default:
+        return true;
+    }
+  }
+
+  onArrive() {
+    const e = entityAt(this.map, this.player.tx, this.player.ty);
+    if (!e) return;
+    if (e.kind === 'rune') this.collectRune(e);
+    else if (e.kind === 'toneRune') this.collectTone(e);
+    else if (e.kind === 'portal') this.usePortal(e);
+  }
+
+  updateFoes(dt) {
+    for (const foe of this.foes) {
+      if (foe.entity.removed) continue;
+      if (foe.moving) {
+        foe.t += dt;
+        const k = Math.min(1, foe.t / (MOVE_MS * 2));
+        foe.px = foe.from.x * TILE + (foe.to.x - foe.from.x) * TILE * k;
+        foe.py = foe.from.y * TILE + (foe.to.y - foe.from.y) * TILE * k;
+        if (k >= 1) {
+          foe.moving = false;
+          foe.tx = foe.to.x; foe.ty = foe.to.y;
+          foe.px = foe.tx * TILE; foe.py = foe.ty * TILE;
+          if (foe.tx === this.player.tx && foe.ty === this.player.ty) this.startFoeBattle(foe);
+        }
+        continue;
+      }
+      foe.cooldown -= dt;
+      if (foe.cooldown > 0) continue;
+      foe.cooldown = FOE_STEP_MS + Math.random() * 900;
+
+      // Drift toward the player when close, otherwise wander near home.
+      const dxp = this.player.tx - foe.tx;
+      const dyp = this.player.ty - foe.ty;
+      const near = Math.abs(dxp) + Math.abs(dyp) <= 4;
+      let options;
+      if (near) {
+        options = [];
+        if (dxp) options.push(dxp > 0 ? 'right' : 'left');
+        if (dyp) options.push(dyp > 0 ? 'down' : 'up');
+      } else {
+        options = ['up', 'down', 'left', 'right'].filter((d) => {
+          const [dx, dy] = DIRS[d];
+          return Math.abs(foe.tx + dx - foe.homeX) <= 3 && Math.abs(foe.ty + dy - foe.homeY) <= 3;
+        });
+      }
+      const dir = options[Math.floor(Math.random() * options.length)];
+      if (!dir) continue;
+      const [dx, dy] = DIRS[dir];
+      const nx = foe.tx + dx;
+      const ny = foe.ty + dy;
+      if (isSolidTile(this.map, nx, ny)) continue;
+      if (entityAt(this.map, nx, ny)) continue;
+      if (this.foes.some((o) => o !== foe && !o.entity.removed && o.tx === nx && o.ty === ny)) continue;
+      foe.moving = true; foe.t = 0;
+      foe.from = { x: foe.tx, y: foe.ty };
+      foe.to = { x: nx, y: ny };
+    }
+  }
+
+  updateCamera() {
+    const viewW = this.screen.w;
+    const viewH = this.screen.h;
+    const worldW = this.map.width * TILE;
+    const worldH = this.map.height * TILE;
+    let cx = this.player.px + TILE / 2 - viewW / 2;
+    let cy = this.player.py + TILE / 2 - viewH / 2;
+    cx = Math.max(0, Math.min(worldW - viewW, cx));
+    cy = Math.max(0, Math.min(worldH - viewH, cy));
+    if (worldW < viewW) cx = (worldW - viewW) / 2;
+    if (worldH < viewH) cy = (worldH - viewH) / 2;
+    this.camera.x = Math.round(cx);
+    this.camera.y = Math.round(cy);
+  }
+
+  // --- interactions -------------------------------------------------------
+
+  interactAhead() {
+    const [dx, dy] = DIRS[this.player.dir];
+    const e = entityAt(this.map, this.player.tx + dx, this.player.ty + dy);
+    if (!e) return;
+    if (e.kind === 'npc') this.talkTo(e);
+    else if (e.kind === 'sign') this.readSign(e);
+    else if (e.kind === 'chest') this.openChest(e);
+  }
+
+  async withOverlay(fn) {
+    this.busy = true;
+    clearHeld();
+    try { return await fn(); } finally {
+      this.busy = false;
+      setMode('overworld');
+      this.opts.onHudChange?.();
+    }
+  }
+
+  async collectRune(e) {
+    if (this.taken.has(e.marker)) return;
+    sfx('pickup');
+    this.markTaken(e);
+    const rune = runeById(e.glyph);
+    const example = exampleWordFor(e.glyph);
+    await this.withOverlay(() => showRuneCard(this.opts.host, rune, {
+      example,
+      onSpeak: () => example && speak(example.hanzi),
+    }));
+    update((s) => {
+      if (!s.progress.runes[e.glyph]) {
+        s.progress.runes[e.glyph] = { seen: 0, correct: 0, streak: 0, best: 0, box: 0, due: 0, avgMs: 0, strength: 0 };
+      }
+    });
+    this.pushMessage(`Learned ${e.glyph} -- key ${e.glyph === ' ' ? 'Space' : rune.key.toUpperCase()}`, 3000);
+    this.checkZoneProgress();
+  }
+
+  async collectTone(e) {
+    if (this.taken.has(e.marker)) return;
+    sfx('pickup');
+    this.markTaken(e);
+    const rune = runeById(`tone${e.tone}`);
+    const example = exampleWordFor(`tone${e.tone}`);
+    await this.withOverlay(() => showRuneCard(this.opts.host, rune, {
+      example,
+      onSpeak: () => example && speak(example.hanzi),
+    }));
+    update((s) => {
+      const id = `tone${e.tone}`;
+      if (!s.progress.runes[id]) {
+        s.progress.runes[id] = { seen: 0, correct: 0, streak: 0, best: 0, box: 0, due: 0, avgMs: 0, strength: 0 };
+      }
+    });
+    this.pushMessage(`Learned tone ${e.tone} -- key ${rune.keyLabel}`, 3000);
+    this.checkZoneProgress();
+  }
+
+  markTaken(e) {
+    e.removed = true;
+    this.taken.add(e.marker);
+    update((s) => {
+      const zs = s.progress.zones[this.zone.id];
+      if (!zs.taken.includes(e.marker)) zs.taken.push(e.marker);
+    });
+  }
+
+  async talkTo(e) {
+    await this.withOverlay(() => showDialog(
+      this.opts.host,
+      e.lines.map((text) => ({ speaker: e.speaker, text })),
+    ));
+  }
+
+  async readSign(e) {
+    await this.withOverlay(() => showDialog(this.opts.host, [e.text]));
+  }
+
+  async openChest(e) {
+    if (this.taken.has(e.marker)) return;
+    const item = ITEMS[e.item];
+    sfx('pickup');
+    this.markTaken(e);
+    update((s) => {
+      if (item.effect.maxHp) { s.player.maxHp += item.effect.maxHp; s.player.hp = s.player.maxHp; }
+      else if (item.effect.atk) s.player.atk += item.effect.atk;
+      else if (item.effect.ink) s.player.ink += item.effect.ink;
+      else s.player.items[e.item] = (s.player.items[e.item] || 0) + 1;
+    });
+    await this.withOverlay(() => showDialog(this.opts.host, [
+      `You find a ${item.name}. ${item.blurb}`,
+    ]));
+  }
+
+  async openGate(e) {
+    const opened = await this.withOverlay(() => runPuzzle({
+      host: this.opts.host,
+      challenge: e.challenge,
+      prompt: e.prompt,
+      pool: this.battlePool(),
+      unlocked: this.unlockedRunes(),
+      maxZone: this.zone.id,
+    }));
+    if (!opened) return;
+    this.gateOpen = true;
+    e.opened = true;
+    update((s) => { s.progress.zones[this.zone.id].gateOpen = true; });
+    this.pushMessage('The gate is open.', 2500);
+  }
+
+  async startFoeBattle(foe) {
+    if (this.busy || foe.entity.removed) return;
+    const result = await this.withOverlay(() => startBattle({
+      host: this.opts.host,
+      foe: foe.entity.foe,
+      zone: this.zone,
+      pool: this.battlePool(),
+      unlocked: this.unlockedRunes(),
+    }));
+    playMusic(ZONE_MUSIC[this.zone.id] || 'harbor');
+    if (result.victory) {
+      foe.entity.removed = true;
+      this.markTaken(foe.entity);
+      this.awardXp(result.xp);
+      this.checkZoneProgress();
+    } else {
+      this.handleDefeat();
+    }
+  }
+
+  async startBossBattle(e) {
+    if (this.busy) return;
+    if (this.zone.bossCutscene) await this.playCutsceneOnce(this.zone.bossCutscene);
+    const result = await this.withOverlay(() => startBattle({
+      host: this.opts.host,
+      boss: e.boss,
+      zone: this.zone,
+      pool: this.battlePool(),
+      unlocked: this.unlockedRunes(),
+    }));
+    if (!result.victory) { this.handleDefeat(); return; }
+
+    e.removed = true;
+    this.bossDefeated = true;
+    update((s) => { s.progress.zones[this.zone.id].bossDefeated = true; });
+    this.awardXp(result.xp + (this.zone.reward?.xp || 0));
+
+    const rewardItem = this.zone.reward?.item;
+    if (rewardItem) {
+      const item = ITEMS[rewardItem];
+      update((s) => {
+        if (item.effect.maxHp) { s.player.maxHp += item.effect.maxHp; s.player.hp = s.player.maxHp; }
+        else if (item.effect.atk) s.player.atk += item.effect.atk;
+        else if (item.effect.ink) s.player.ink += item.effect.ink;
+        else s.player.items[rewardItem] = (s.player.items[rewardItem] || 0) + 1;
+      });
+    }
+
+    update((s) => {
+      if (!s.progress.clearedZones.includes(this.zone.id)) s.progress.clearedZones.push(this.zone.id);
+      s.player.hp = s.player.maxHp;
+    });
+
+    playMusic('victory');
+    await this.withOverlay(async () => {
+      const boss = BOSSES[e.boss];
+      await showDialog(this.opts.host, [
+        `${boss.name} comes apart. The zone is yours.`,
+        this.zone.reward?.item ? `Reward: ${ITEMS[this.zone.reward.item].name}. ${ITEMS[this.zone.reward.item].blurb}` : null,
+      ].filter(Boolean));
+      if (this.zone.closeCutscene) {
+        const scene = CUTSCENES[this.zone.closeCutscene];
+        if (scene && !getState().progress.seenCutscenes.includes(this.zone.closeCutscene)) {
+          update((s) => { s.progress.seenCutscenes.push(this.zone.closeCutscene); });
+          await showCutscene(this.opts.host, scene);
+        }
+      }
+    });
+    playMusic(ZONE_MUSIC[this.zone.id] || 'harbor');
+    this.pushMessage('The portal is awake. Step through when you are ready.', 5000);
+  }
+
+  async usePortal() {
+    if (this.busy) return;
+    if (!this.bossDefeated) {
+      this.pushMessage('The portal is cold. Something in this zone is still holding it shut.', 3000);
+      return;
+    }
+    sfx('gate');
+    this.opts.onZoneCleared?.(this.zone.id);
+  }
+
+  async handleDefeat() {
+    await this.withOverlay(() => showDialog(this.opts.host, [
+      'You wake up back where you came in. Nothing is lost but time.',
+      'Hearts restored. Try a different order -- the weak runes are the ones that hurt.',
+    ]));
+    update((s) => { s.player.hp = s.player.maxHp; });
+    this.player.tx = this.map.spawn.x;
+    this.player.ty = this.map.spawn.y;
+    this.player.px = this.player.tx * TILE;
+    this.player.py = this.player.ty * TILE;
+    this.player.moving = false;
+    playMusic(ZONE_MUSIC[this.zone.id] || 'harbor');
+    this.opts.onHudChange?.();
+  }
+
+  awardXp(xp) {
+    if (!xp) return;
+    update((s) => {
+      s.player.xp += xp;
+      let need = xpForLevel(s.player.level);
+      while (s.player.xp >= need) {
+        s.player.xp -= need;
+        s.player.level += 1;
+        s.player.maxHp += 1;
+        s.player.hp = s.player.maxHp;
+        if (s.player.level % 3 === 0) s.player.atk += 1;
+        s.player.ink += 1;
+        need = xpForLevel(s.player.level);
+        this.pushMessage(`Level ${s.player.level}! Max HP up.`, 3500);
+        sfx('levelUp');
+      }
+    });
+    this.opts.onHudChange?.();
+  }
+
+  checkZoneProgress() {
+    const runes = this.map.entities.filter((e) => e.kind === 'rune' || e.kind === 'toneRune');
+    const left = runes.filter((e) => !e.removed).length;
+    if (left === 0 && runes.length) this.pushMessage('Every rune in this zone is yours.', 3000);
+  }
+
+  showZoneHint() {
+    const runes = this.map.entities.filter((e) => (e.kind === 'rune' || e.kind === 'toneRune') && !e.removed);
+    const foes = this.foes.filter((f) => !f.entity.removed).length;
+    const parts = [];
+    if (runes.length) parts.push(`${runes.length} rune${runes.length > 1 ? 's' : ''} left`);
+    if (foes) parts.push(`${foes} foe${foes > 1 ? 's' : ''} roaming`);
+    if (!this.gateOpen) parts.push('gate still shut');
+    else if (!this.bossDefeated) parts.push('boss beyond the gate');
+    else parts.push('portal is open');
+    this.pushMessage(parts.join('  ·  '), 3500);
+  }
+
+  /** Runes a fight in this zone may quiz: everything learned so far. */
+  battlePool() {
+    const state = getState();
+    const known = Object.keys(state.progress.runes);
+    if (known.length) return known;
+    return zoneRuneIds(this.zone);
+  }
+
+  unlockedRunes() {
+    const state = getState();
+    const known = Object.keys(state.progress.runes);
+    return known.length ? known : runesUpTo(Math.max(1, this.zone.id - 1));
+  }
+
+  // --- messages -----------------------------------------------------------
+
+  pushMessage(text, ms = 2500) {
+    this.messages.push({ text, ms });
+    if (this.messages.length > 3) this.messages.shift();
+  }
+
+  tickMessages(dt) {
+    for (const m of this.messages) m.ms -= dt;
+    this.messages = this.messages.filter((m) => m.ms > 0);
+  }
+
+  // --- rendering ----------------------------------------------------------
+
+  render() {
+    const { ctx, w, h } = this.screen;
+    const cam = this.camera;
+    const pal = this.zone.palette;
+
+    rect(ctx, 0, 0, w, h, '#0b0a11');
+
+    const x0 = Math.floor(cam.x / TILE);
+    const y0 = Math.floor(cam.y / TILE);
+    const x1 = Math.min(this.map.width - 1, Math.ceil((cam.x + w) / TILE));
+    const y1 = Math.min(this.map.height - 1, Math.ceil((cam.y + h) / TILE));
+    const waterFrame = Math.floor(this.frame / 18) % 3;
+
+    for (let y = Math.max(0, y0); y <= y1; y++) {
+      for (let x = Math.max(0, x0); x <= x1; x++) {
+        const type = this.map.terrain[y][x];
+        const variant = type === '~' ? waterFrame : tileHash(x, y) % 4;
+        const img = terrainTile(type, pal, variant);
+        ctx.drawImage(img, x * TILE - cam.x, y * TILE - cam.y);
+      }
+    }
+
+    // Entities and the player, painted back to front.
+    const drawables = [];
+    for (const e of this.map.entities) {
+      if (e.removed) continue;
+      if (e.kind === 'gate' && this.gateOpen) continue;
+      drawables.push({ y: e.y * TILE, draw: () => this.drawEntity(e, cam) });
+    }
+    for (const foe of this.foes) {
+      if (foe.entity.removed) continue;
+      drawables.push({ y: foe.py, draw: () => this.drawFoe(foe, cam) });
+    }
+    drawables.push({ y: this.player.py, draw: () => this.drawPlayer(cam) });
+    drawables.sort((a, b) => a.y - b.y);
+    for (const d of drawables) d.draw();
+
+    this.drawOverlay(ctx, w, h);
+    this.screen.present();
+  }
+
+  drawEntity(e, cam) {
+    const { ctx } = this.screen;
+    const x = e.x * TILE - cam.x;
+    const y = e.y * TILE - cam.y;
+    const bob = Math.sin((this.frame + e.x * 9 + e.y * 5) / 26) * 1.5;
+
+    switch (e.kind) {
+      case 'rune':
+      case 'toneRune': {
+        const img = sprite('runestone');
+        ctx.drawImage(img, x, y);
+        // The glyph floats above the stone rather than sitting on it: at 16px a
+        // rune drawn inside the sprite is a smudge, and the point of the pickup
+        // is that you can read it from across the map.
+        const glyph = e.kind === 'rune' ? e.glyph : (runeById(`tone${e.tone}`)?.display || 'ˉ');
+        const gx = x + TILE / 2;
+        const gy = y - 12 + bob;
+        drawText(ctx, glyph, gx + 1, gy + 1, { size: 14, color: '#0b0a11', align: 'center' });
+        drawText(ctx, glyph, gx, gy, { size: 14, color: '#f5d15b', align: 'center' });
+        break;
+      }
+      case 'chest':
+        ctx.drawImage(sprite('chest'), x, y);
+        break;
+      case 'gate':
+        ctx.drawImage(sprite('gate'), x, y);
+        break;
+      case 'sign':
+        ctx.drawImage(sprite('sign'), x, y);
+        break;
+      case 'npc': {
+        const name = e.speaker === 'zhu' ? 'npc_zhu' : e.speaker === 'lin' ? 'npc_lin' : 'npc_ink';
+        ctx.drawImage(sprite(name), x, y + bob);
+        drawText(ctx, '!', x + TILE / 2, y - 7 + bob, { size: 8, color: '#f5d15b', align: 'center' });
+        break;
+      }
+      case 'boss': {
+        const img = bossSprite(BOSSES[e.boss]?.sprite || 'bossMute');
+        ctx.drawImage(img, x - (img.width - TILE) / 2, y - (img.height - TILE) + bob);
+        break;
+      }
+      case 'portal': {
+        const active = this.bossDefeated;
+        ctx.save();
+        if (!active) ctx.globalAlpha = 0.35;
+        ctx.drawImage(sprite('portal'), x, y + bob);
+        ctx.restore();
+        if (active) {
+          drawText(ctx, 'EXIT', x + TILE / 2, y - 8, { size: 8, color: '#4fd0c0', align: 'center' });
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  drawFoe(foe, cam) {
+    const { ctx } = this.screen;
+    const x = foe.px - cam.x;
+    const y = foe.py - cam.y + Math.sin((this.frame + foe.homeX * 7) / 20) * 1.5;
+    dither(ctx, x + 3, y + TILE - 3, TILE - 6, 3, '#0b0a11');
+    const def = this.foeSprite(foe);
+    ctx.drawImage(def, x, y);
+  }
+
+  foeSprite(foe) {
+    const kinds = { mute: 'mute', echo: 'echo', scribe: 'scribe', golem: 'golem', shade: 'shade', bell: 'bell' };
+    return sprite(kinds[foe.entity.foe] || 'mute');
+  }
+
+  drawPlayer(cam) {
+    const { ctx } = this.screen;
+    const p = this.player;
+    const x = p.px - cam.x;
+    const y = p.py - cam.y;
+    dither(ctx, x + 4, y + TILE - 3, TILE - 8, 3, '#0b0a11');
+    const frameIndex = p.moving ? Math.floor(p.t / (MOVE_MS / 2)) + p.step : 0;
+    const { name, flip } = playerSprite(p.dir, frameIndex);
+    drawSprite(ctx, sprite(name), x, y, { flip });
+  }
+
+  drawOverlay(ctx, w, h) {
+    // Toast messages, stacked from the bottom.
+    let y = h - 14;
+    for (let i = this.messages.length - 1; i >= 0; i--) {
+      const m = this.messages[i];
+      const alpha = Math.min(1, m.ms / 500);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      drawTextBox(ctx, m.text, w / 2, y);
+      ctx.restore();
+      y -= 14;
+    }
+  }
+}
+
+function drawTextBox(ctx, text, cx, y) {
+  const width = Math.min(300, textWidth(text, { size: 8 }) + 12);
+  rect(ctx, cx - width / 2, y - 3, width, 12, '#0b0a11');
+  rect(ctx, cx - width / 2, y - 3, width, 1, '#3f3557');
+  drawText(ctx, text, cx, y, { size: 8, color: '#ded3f2', align: 'center' });
+}
+
+const DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };

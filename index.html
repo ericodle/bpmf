@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ㄅㄆㄇ Adventure — The Shattered Script</title>
+<meta name="description" content="A pixel RPG that teaches you bopomofo (zhuyin) and the real Taiwanese keyboard layout.">
+<meta name="theme-color" content="#0b0a11">
+<link rel="icon" href="public/icons/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles/main.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- Title -->
+  <section id="title-screen" class="screen">
+    <div class="title-inner">
+      <canvas id="title-canvas" class="title-canvas" width="320" height="120" aria-hidden="true"></canvas>
+      <h1 class="title-logo"><span class="title-zhuyin">ㄅㄆㄇ</span><span class="title-word">ADVENTURE</span></h1>
+      <p class="title-sub">The Shattered Script</p>
+      <p class="title-tagline" id="title-tagline"></p>
+      <nav class="title-menu" id="title-menu"></nav>
+      <p class="title-foot">
+        Arrows or WASD to walk · Space to talk · Esc for the menu ·
+        <span class="muted">everything is saved in this browser</span>
+      </p>
+    </div>
+  </section>
+
+  <!-- Game -->
+  <section id="game-screen" class="screen is-hidden">
+    <header id="hud" class="hud">
+      <div class="hud-left">
+        <span class="hud-zone" id="hud-zone">—</span>
+        <span class="hud-runes" id="hud-runes"></span>
+      </div>
+      <div class="hud-center">
+        <div class="hud-hearts" id="hud-hearts"></div>
+      </div>
+      <div class="hud-right">
+        <span class="hud-level" id="hud-level">Lv 1</span>
+        <div class="hud-xp"><div class="hud-xp-fill" id="hud-xp"></div></div>
+        <button class="btn btn-small" type="button" data-menu="pause" title="Menu (Esc)">☰</button>
+      </div>
+    </header>
+
+    <div id="stage-wrap" class="stage-wrap">
+      <canvas id="stage" class="stage" width="320" height="192"></canvas>
+    </div>
+
+    <div id="touch-controls" class="touch-controls">
+      <div class="dpad">
+        <button class="dpad-btn dpad-up" data-dir="up" aria-label="Up">▲</button>
+        <button class="dpad-btn dpad-left" data-dir="left" aria-label="Left">◀</button>
+        <button class="dpad-btn dpad-right" data-dir="right" aria-label="Right">▶</button>
+        <button class="dpad-btn dpad-down" data-dir="down" aria-label="Down">▼</button>
+      </div>
+      <div class="touch-actions">
+        <button class="btn" data-action="interact">Talk</button>
+        <button class="btn" data-action="hint">Where to?</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Modals, battles, dialogs -->
+  <div id="overlay" class="overlay"></div>
+</div>
+
+<noscript>
+  <p style="color:#ded3f2;font-family:monospace;padding:2rem">
+    ㄅㄆㄇ Adventure needs JavaScript. The whole game is client-side — nothing is sent anywhere.
+  </p>
+</noscript>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

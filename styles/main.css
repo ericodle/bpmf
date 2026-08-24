@@ -1,0 +1,576 @@
+/*
+ * ㄅㄆㄇ Adventure -- styles.
+ *
+ * The look is late-8-bit: a dark violet palette lifted straight from the
+ * sprite palette in src/engine/pixel.js, hard 2px borders, no rounded corners,
+ * no gradients except where a bar needs to read as a bar. Type is system
+ * monospace so the game loads instantly and works offline; the pixel character
+ * comes from the layout, not from a downloaded font.
+ *
+ * Sections: tokens · base · title · hud · stage · dialog · battle · keyboard ·
+ * panels · dojo · responsive.
+ */
+
+/* ---------- tokens ---------- */
+:root {
+  --ink:        #0b0a11;
+  --ink-2:      #141122;
+  --ink-3:      #1a1728;
+  --panel:      #241f33;
+  --panel-2:    #2b2438;
+  --edge:       #3f3557;
+  --edge-2:     #6a5b8c;
+  --text:       #ded3f2;
+  --text-dim:   #a08fc4;
+  --text-mute:  #6a5b8c;
+  --gold:       #f5d15b;
+  --jade:       #4fd0c0;
+  --red:        #e4564a;
+  --green:      #7bc86c;
+  --blue:       #5aa9e6;
+  --violet:     #b8a6d9;
+
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", Menlo, Consolas, "Courier New", monospace;
+  --cjk: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", "Heiti TC", "Hiragino Sans", var(--mono);
+
+  --shadow: 3px 3px 0 var(--ink);
+  --border: 2px solid var(--edge-2);
+}
+
+/* ---------- base ---------- */
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background: var(--ink);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 15px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  background-image:
+    radial-gradient(circle at 20% 0%, rgba(106, 91, 140, 0.18), transparent 55%),
+    radial-gradient(circle at 85% 100%, rgba(79, 208, 192, 0.10), transparent 50%);
+  background-attachment: fixed;
+}
+
+canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
+
+h1, h2, h3 { margin: 0 0 .5rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+h2 { font-size: 1.05rem; color: var(--gold); }
+h3 { font-size: .8rem; color: var(--text-dim); margin-top: 1.4rem; }
+p { margin: 0 0 .7rem; }
+kbd {
+  font-family: var(--mono); font-size: .72rem; padding: .1em .4em;
+  border: 1px solid var(--edge-2); background: var(--ink-3); color: var(--text-dim);
+}
+.muted { color: var(--text-mute); }
+.warn { color: var(--gold); }
+.is-hidden { display: none !important; }
+
+.screen { min-height: 100vh; min-height: 100dvh; }
+
+/* Buttons */
+.btn {
+  font-family: var(--mono);
+  font-size: .78rem;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  padding: .5rem .8rem;
+  color: var(--text);
+  background: var(--panel);
+  border: var(--border);
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  transition: transform .06s steps(2), background .1s;
+}
+.btn:hover:not(:disabled) { background: var(--panel-2); color: var(--gold); }
+.btn:active:not(:disabled) { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
+.btn:disabled { opacity: .4; cursor: not-allowed; }
+.btn-primary { background: var(--edge); color: var(--gold); border-color: var(--gold); }
+.btn-danger { border-color: var(--red); color: var(--red); }
+.btn-small { padding: .3rem .5rem; font-size: .7rem; }
+.btn-icon { padding: .25rem .5rem; font-size: .68rem; }
+
+/* ---------- title ---------- */
+#title-screen {
+  display: grid;
+  place-items: center;
+  padding: 2rem 1rem 3rem;
+}
+.title-inner { width: min(46rem, 100%); text-align: center; }
+.title-canvas {
+  width: 100%;
+  max-width: 40rem;
+  margin: 0 auto 1.2rem;
+  border: var(--border);
+  box-shadow: var(--shadow);
+}
+.title-logo {
+  display: flex; flex-direction: column; align-items: center; gap: .2rem;
+  margin: 0 0 .2rem; letter-spacing: .14em;
+}
+.title-zhuyin { font-family: var(--cjk); font-size: clamp(2.4rem, 9vw, 4rem); color: var(--gold); text-shadow: 4px 4px 0 var(--ink); }
+.title-word { font-size: clamp(1rem, 3.6vw, 1.6rem); color: var(--text); }
+.title-sub { color: var(--violet); letter-spacing: .3em; text-transform: uppercase; font-size: .8rem; margin-bottom: .2rem; }
+.title-tagline { color: var(--text-mute); font-size: .85rem; margin-bottom: 1.4rem; }
+
+.title-menu { display: grid; gap: .5rem; text-align: left; margin-bottom: 1.4rem; }
+.title-item {
+  display: flex; flex-direction: column; gap: .1rem;
+  font-family: var(--mono); text-align: left; cursor: pointer;
+  padding: .7rem .9rem;
+  background: var(--panel); color: var(--text);
+  border: var(--border); box-shadow: var(--shadow);
+}
+.title-item:hover { background: var(--panel-2); }
+.title-item.is-primary { border-color: var(--gold); }
+.title-item.is-primary .title-item-label { color: var(--gold); }
+.title-item-label { text-transform: uppercase; letter-spacing: .1em; font-size: .85rem; }
+.title-item-hint { color: var(--text-mute); font-size: .74rem; }
+.title-foot { font-size: .72rem; color: var(--text-dim); }
+
+/* ---------- hud ---------- */
+#game-screen { display: flex; flex-direction: column; align-items: center; gap: .6rem; padding: .6rem; }
+
+.hud {
+  width: min(72rem, 100%);
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: .6rem;
+  padding: .45rem .7rem;
+  background: var(--panel);
+  border: var(--border);
+  box-shadow: var(--shadow);
+  font-size: .74rem;
+}
+.hud-left { display: flex; flex-direction: column; }
+.hud-zone { color: var(--gold); font-family: var(--cjk); letter-spacing: .04em; }
+.hud-runes { color: var(--text-mute); }
+.hud-center { justify-self: center; }
+.hud-right { display: flex; align-items: center; justify-content: flex-end; gap: .5rem; }
+.hud-level { color: var(--violet); }
+.hud-xp { width: 5rem; height: 8px; background: var(--ink); border: 1px solid var(--edge); }
+.hud-xp-fill { height: 100%; background: var(--jade); width: 0; transition: width .3s steps(8); }
+
+.hud-hearts, .battle-hearts { display: flex; gap: .15rem; font-size: 1rem; line-height: 1; align-items: center; }
+.hearts-count { color: var(--red); font-size: .78rem; letter-spacing: .04em; }
+.heart.is-full { color: var(--red); }
+.heart.is-empty { color: var(--edge); }
+
+/* ---------- stage ---------- */
+.stage-wrap {
+  width: min(72rem, 100%);
+  display: grid;
+  place-items: center;
+  padding: .5rem;
+  background: var(--ink-2);
+  border: var(--border);
+  box-shadow: var(--shadow);
+}
+.stage { max-width: 100%; }
+
+.touch-controls { display: none; }
+
+/* ---------- overlay & dialog ---------- */
+.overlay { position: fixed; inset: 0; pointer-events: none; z-index: 50; }
+.overlay > * { pointer-events: auto; }
+
+.dialog {
+  position: fixed; inset: 0; z-index: 65;
+  display: flex; flex-direction: column; justify-content: flex-end;
+  padding: 1rem;
+  background: rgba(11, 10, 17, .55);
+  cursor: pointer;
+}
+.dialog.is-cutscene { justify-content: center; background: var(--ink); }
+.dialog-title { text-align: center; margin-bottom: 1.4rem; }
+.dialog-title h2 { font-size: 1.4rem; color: var(--gold); letter-spacing: .2em; }
+.dialog-box {
+  width: min(48rem, 100%);
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: .9rem;
+  position: relative;
+  padding: .9rem 1rem;
+  background: var(--panel);
+  border: var(--border);
+  box-shadow: var(--shadow);
+  min-height: 6.2rem;
+}
+.dialog-portrait { display: grid; place-items: start center; }
+.dialog-portrait canvas { border: 1px solid var(--edge); background: var(--ink-3); }
+.dialog-name { font-size: .75rem; letter-spacing: .12em; text-transform: uppercase; margin-bottom: .3rem; }
+.dialog-text { font-size: .92rem; color: var(--text); font-family: var(--cjk); }
+.dialog-hint { position: absolute; right: .6rem; bottom: .4rem; font-size: .65rem; color: var(--text-mute); animation: blink 1.4s steps(2) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+
+/* rune card */
+.rune-card-backdrop {
+  position: fixed; inset: 0; z-index: 68; display: grid; place-items: center;
+  background: rgba(11, 10, 17, .82); padding: 1rem;
+}
+.rune-card {
+  width: min(40rem, 100%);
+  display: grid; grid-template-columns: auto 1fr; gap: 1.2rem;
+  padding: 1.2rem;
+  background: var(--panel); border: 2px solid var(--gold); box-shadow: var(--shadow);
+}
+.rune-card-glyph {
+  font-family: var(--cjk);
+  font-size: 5.5rem; line-height: 1;
+  color: var(--gold);
+  text-shadow: 4px 4px 0 var(--ink);
+  align-self: center;
+  padding: 0 .6rem;
+}
+.rune-card-body h3 { margin-top: 0; color: var(--jade); font-size: .95rem; }
+.rune-card-sound { color: var(--text); }
+.rune-card-facts { display: grid; grid-template-columns: auto 1fr; gap: .2rem .8rem; margin: .6rem 0; font-size: .82rem; }
+.rune-card-facts dt { color: var(--text-mute); text-transform: uppercase; font-size: .68rem; letter-spacing: .1em; padding-top: .18rem; }
+.rune-card-facts dd { margin: 0; font-family: var(--cjk); }
+.rune-card-key { color: var(--gold); font-weight: 700; }
+.rune-card-mnemonic { color: var(--violet); font-size: .85rem; font-style: italic; }
+.rune-card-actions { display: flex; gap: .5rem; margin-top: .8rem; }
+
+/* ---------- battle ---------- */
+.battle, .puzzle, .drill {
+  position: fixed; inset: 0; z-index: 60;
+  display: flex; flex-direction: column; align-items: center; gap: .5rem;
+  padding: .7rem;
+  background: var(--ink);
+  overflow-y: auto;
+}
+.battle.is-boss { background: #150910; }
+
+.battle-top {
+  width: min(46rem, 100%);
+  display: flex; justify-content: space-between; align-items: center; gap: 1rem;
+}
+.battle-enemy-info { flex: 1; }
+.battle-enemy-name { color: var(--red); text-transform: uppercase; letter-spacing: .1em; font-size: .8rem; white-space: nowrap; }
+.battle-enemy-hanzi { font-family: var(--cjk); color: var(--text-mute); margin-left: .5rem; font-size: .8rem; }
+.battle-player-info { display: flex; flex-direction: column; align-items: flex-end; gap: .2rem; }
+.battle-combo { font-size: .72rem; color: var(--gold); min-height: 1rem; }
+.battle-combo.is-hot { color: var(--red); animation: blink .5s steps(2) infinite; }
+
+.bar { position: relative; height: 12px; background: var(--ink-3); border: 1px solid var(--edge); overflow: hidden; }
+.bar-fill { height: 100%; width: 100%; transition: width .25s steps(6); }
+.bar-enemy { background: var(--red); }
+.bar-text { position: absolute; inset: 0; text-align: center; font-size: .6rem; line-height: 12px; color: var(--text); }
+
+.battle-stage { width: min(46rem, 100%); display: grid; place-items: center; background: var(--ink-2); border: var(--border); }
+.battle-canvas { max-width: 100%; }
+
+.battle-panel { width: min(46rem, 100%); padding: .7rem .9rem; background: var(--panel); border: var(--border); box-shadow: var(--shadow); }
+.prompt-head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; margin-bottom: .3rem; }
+.battle-kind { font-size: .64rem; letter-spacing: .18em; text-transform: uppercase; color: var(--jade); }
+.prompt-glyph { text-align: center; min-height: 3.6rem; display: grid; place-items: center; }
+.glyph-big { font-family: var(--cjk); font-size: 3.4rem; line-height: 1; color: var(--gold); text-shadow: 3px 3px 0 var(--ink); }
+.glyph-hanzi { font-family: var(--cjk); font-size: 2.6rem; line-height: 1.1; color: var(--text); letter-spacing: .1em; }
+.glyph-sound { font-size: 2.2rem; color: var(--jade); letter-spacing: .06em; }
+.prompt-caption { text-align: center; font-size: .8rem; color: var(--text-dim); font-family: var(--cjk); min-height: 1.2rem; }
+.prompt-instruction { text-align: center; font-size: .74rem; color: var(--text-mute); }
+
+.battle-answer.is-empty { display: none; }
+.battle-answer {
+  margin: .5rem 0 .3rem;
+  padding: .45rem .6rem;
+  min-height: 2.4rem;
+  text-align: center;
+  font-family: var(--cjk);
+  font-size: 1.5rem;
+  letter-spacing: .12em;
+  color: var(--jade);
+  background: var(--ink-3);
+  border: 1px solid var(--edge);
+}
+.battle-answer.is-partial { color: var(--gold); }
+
+.timer { height: 6px; background: var(--ink-3); border: 1px solid var(--edge); overflow: hidden; }
+.timer-fill { height: 100%; width: 100%; background: var(--jade); transition: width .1s linear; }
+.timer-fill.is-urgent { background: var(--red); }
+
+.battle-feedback { min-height: 1.4rem; text-align: center; font-size: .78rem; color: var(--text-dim); margin-top: .4rem; }
+.battle-feedback.is-good { color: var(--green); }
+.battle-feedback.is-bad { color: var(--red); }
+.battle-feedback.is-hint { color: var(--gold); }
+.battle-feedback.is-warn { color: var(--gold); }
+
+.battle-foot { width: min(46rem, 100%); display: flex; justify-content: space-between; align-items: center; gap: .6rem; flex-wrap: wrap; }
+.battle-items { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; }
+.ink-count { font-size: .7rem; color: var(--violet); }
+.btn-item { font-size: .66rem; padding: .3rem .5rem; }
+.battle-help { font-size: .68rem; color: var(--text-mute); }
+
+.battle-result {
+  position: fixed; inset: 0; display: grid; place-content: center; text-align: center;
+  background: rgba(11, 10, 17, .9);
+}
+.battle-result h2 { font-size: 2rem; letter-spacing: .3em; }
+.battle-result.is-win h2 { color: var(--gold); }
+.battle-result.is-lose h2 { color: var(--red); }
+.battle-result-stats { color: var(--text-mute); font-size: .8rem; }
+
+/* ---------- keyboard ---------- */
+.kbd {
+  display: flex; flex-direction: column; gap: .28rem;
+  width: min(46rem, 100%);
+  padding: .5rem;
+  background: var(--ink-3);
+  border: var(--border);
+  box-shadow: var(--shadow);
+  user-select: none;
+}
+.kbd-row { display: flex; gap: .28rem; }
+.kbd-row-space { justify-content: center; padding-left: 0 !important; }
+.kbd-key {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  aspect-ratio: 1 / 1.05;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .05rem;
+  font-family: var(--mono);
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  color: var(--text-dim);
+  cursor: pointer;
+  padding: 0;
+  transition: background .08s, transform .05s steps(2);
+}
+.kbd-key:hover { background: var(--panel-2); }
+.kbd-latin { font-size: .58rem; color: var(--text-mute); letter-spacing: .04em; }
+.kbd-glyph { font-family: var(--cjk); font-size: .95rem; color: var(--text); line-height: 1; }
+.kbd-tone .kbd-glyph { color: var(--violet); font-size: 1.4rem; line-height: .7; }
+.kbd-blank { opacity: .35; cursor: default; }
+.kbd-space { flex: 0 0 auto; width: 46%; aspect-ratio: auto; padding: .35rem 0; }
+.kbd-space .kbd-glyph { font-size: .7rem; color: var(--violet); }
+
+/*
+ * Hint modes. A fully labelled keyboard hands the player the answer to every
+ * key drill, so only "always" shows the runes outright. In "auto" the glyph
+ * appears on the key the game has chosen to highlight -- which battle.js only
+ * does for runes the player is still weak on. "never" shows nothing, ever.
+ */
+.kbd[data-hints="auto"] .kbd-glyph { visibility: hidden; }
+.kbd[data-hints="auto"] .kbd-key.is-wanted .kbd-glyph { visibility: visible; }
+.kbd[data-hints="never"] .kbd-glyph { visibility: hidden; }
+.kbd[data-hints="never"] .kbd-key.is-wanted .kbd-glyph { visibility: hidden; }
+.kbd .kbd-key.is-locked .kbd-glyph { visibility: hidden; }
+.kbd .kbd-key.is-locked { opacity: .78; }
+
+.kbd-key.is-wanted {
+  background: var(--edge);
+  border-color: var(--gold);
+  box-shadow: 0 0 0 1px var(--gold) inset;
+}
+.kbd-key.is-wanted .kbd-glyph { color: var(--gold); opacity: 1; }
+.kbd-key.is-down { transform: translateY(2px); background: var(--edge-2); }
+.kbd-key.flash-good { background: var(--green); border-color: var(--green); }
+.kbd-key.flash-good .kbd-glyph, .kbd-key.flash-good .kbd-latin { color: var(--ink); }
+.kbd-key.flash-bad { background: var(--red); border-color: var(--red); }
+.kbd-key.flash-bad .kbd-glyph, .kbd-key.flash-bad .kbd-latin { color: var(--ink); }
+
+/* heat map */
+.kbd.is-heat .kbd-key {
+  background: color-mix(in srgb, var(--jade) calc(var(--heat, 0) * 85%), var(--ink-3));
+  border-color: color-mix(in srgb, var(--jade) calc(var(--heat, 0) * 70%), var(--edge));
+}
+.kbd.is-heat .kbd-key[data-seen="0"] { background: var(--ink-3); opacity: .5; }
+.kbd.is-heat .kbd-glyph { visibility: visible; opacity: 1; }
+
+/* ---------- panels ---------- */
+.panel-backdrop {
+  position: fixed; inset: 0; z-index: 70;
+  display: grid; place-items: center;
+  padding: 1rem;
+  background: rgba(11, 10, 17, .85);
+  overflow-y: auto;
+}
+.panel {
+  width: min(34rem, 100%);
+  max-height: 90vh;
+  display: flex; flex-direction: column;
+  background: var(--panel);
+  border: var(--border);
+  box-shadow: var(--shadow);
+}
+.panel.is-wide { width: min(60rem, 100%); }
+.panel-head { position: relative; padding: .9rem 1rem .6rem; border-bottom: 1px solid var(--edge); }
+.panel-head p { font-size: .76rem; color: var(--text-mute); margin: 0; }
+.panel-close {
+  position: absolute; top: .6rem; right: .6rem;
+  background: none; border: 1px solid var(--edge); color: var(--text-dim);
+  cursor: pointer; font-size: .8rem; padding: .1rem .4rem;
+}
+.panel-close:hover { color: var(--red); border-color: var(--red); }
+.panel-body { padding: 1rem; overflow-y: auto; }
+.panel-foot { padding: .7rem 1rem; border-top: 1px solid var(--edge); display: flex; gap: .5rem; justify-content: flex-end; }
+
+.menu-list { display: grid; gap: .4rem; }
+.menu-item {
+  display: grid; gap: .1rem; text-align: left; cursor: pointer;
+  padding: .55rem .8rem;
+  font-family: var(--mono);
+  background: var(--ink-3); color: var(--text);
+  border: 1px solid var(--edge);
+}
+.menu-item:hover:not(:disabled) { background: var(--panel-2); border-color: var(--gold); }
+.menu-item:disabled { opacity: .45; cursor: not-allowed; }
+.menu-item-label { text-transform: uppercase; letter-spacing: .1em; font-size: .8rem; }
+.menu-item-hint { font-size: .72rem; color: var(--text-mute); }
+.menu-item-best { font-size: .68rem; color: var(--gold); }
+
+/* spellbook */
+.rune-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(4.2rem, 1fr)); gap: .4rem; }
+.rune-cell {
+  position: relative;
+  display: grid; gap: .1rem; place-items: center;
+  padding: .5rem .2rem .6rem;
+  background: var(--ink-3); border: 1px solid var(--edge);
+  color: var(--text); cursor: pointer; font-family: var(--mono);
+}
+.rune-cell:hover { border-color: var(--gold); }
+.rune-cell.is-unknown { opacity: .4; cursor: default; }
+.rune-cell.is-mastered { border-color: var(--jade); }
+.rune-cell-glyph { font-family: var(--cjk); font-size: 1.6rem; line-height: 1; color: var(--gold); }
+.rune-cell.is-unknown .rune-cell-glyph { color: var(--text-mute); }
+.rune-cell-key { font-size: .6rem; color: var(--text-mute); }
+.rune-cell-bar { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--jade); }
+
+.rune-detail { display: grid; grid-template-columns: auto 1fr; gap: 1rem; align-items: start; }
+.rune-detail-glyph { font-family: var(--cjk); font-size: 4rem; color: var(--gold); line-height: 1; }
+.rune-detail dl { display: grid; grid-template-columns: auto 1fr; gap: .2rem .8rem; margin: 0; font-size: .82rem; }
+.rune-detail dt { color: var(--text-mute); text-transform: uppercase; font-size: .66rem; letter-spacing: .1em; padding-top: .2rem; }
+.rune-detail dd { margin: 0; font-family: var(--cjk); }
+
+/* chart */
+.chart-lead { font-size: .8rem; color: var(--text-dim); font-family: var(--cjk); }
+.chart-table { width: 100%; border-collapse: collapse; margin-top: 1.2rem; font-size: .76rem; }
+.chart-table th, .chart-table td { text-align: left; padding: .3rem .5rem; border-bottom: 1px solid var(--edge); }
+.chart-table th { color: var(--text-mute); text-transform: uppercase; font-size: .64rem; letter-spacing: .1em; }
+.chart-table td { font-family: var(--cjk); }
+.chart-glyph { font-size: 1.2rem; color: var(--gold); }
+.chart-key { color: var(--jade); font-family: var(--mono); }
+.chart-tone .chart-glyph { color: var(--violet); }
+
+/* stats */
+.stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: .5rem; }
+.stat { display: grid; gap: .1rem; padding: .6rem; background: var(--ink-3); border: 1px solid var(--edge); text-align: center; }
+.stat-value { font-size: 1.3rem; color: var(--gold); }
+.stat-label { font-size: .64rem; color: var(--text-mute); text-transform: uppercase; letter-spacing: .08em; }
+.weak-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(6rem, 1fr)); gap: .4rem; }
+.weak-item { display: flex; align-items: center; gap: .4rem; padding: .35rem .5rem; background: var(--ink-3); border: 1px solid var(--edge); font-size: .72rem; }
+.weak-glyph { font-family: var(--cjk); font-size: 1.2rem; color: var(--red); }
+
+/* settings */
+.setting-row {
+  display: flex; align-items: center; gap: .7rem;
+  padding: .45rem .2rem; border-bottom: 1px solid var(--edge);
+  font-size: .82rem; cursor: pointer;
+}
+.setting-row input[type="range"] { flex: 1; accent-color: var(--jade); }
+.setting-row select { font-family: var(--mono); background: var(--ink-3); color: var(--text); border: 1px solid var(--edge); padding: .2rem .4rem; margin-left: auto; }
+.setting-row input[type="checkbox"] { accent-color: var(--jade); width: 1rem; height: 1rem; }
+.setting-value { font-size: .7rem; color: var(--text-mute); min-width: 2.4rem; text-align: right; }
+.settings-io { display: flex; gap: .5rem; flex-wrap: wrap; }
+
+/* world map */
+.worldmap-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: .5rem; margin-top: .8rem; }
+.worldmap-zone {
+  display: grid; gap: .12rem; text-align: left; cursor: pointer;
+  padding: .6rem .7rem; font-family: var(--mono);
+  background: var(--ink-3); border: 1px solid var(--edge); color: var(--text);
+}
+.worldmap-zone:hover:not(:disabled) { border-color: var(--gold); }
+.worldmap-zone.is-cleared { border-color: var(--jade); }
+.worldmap-zone.is-locked { opacity: .35; cursor: not-allowed; }
+.worldmap-id { font-size: .62rem; color: var(--text-mute); }
+.worldmap-hanzi { font-family: var(--cjk); font-size: 1.1rem; color: var(--gold); }
+.worldmap-name { font-size: .78rem; text-transform: uppercase; letter-spacing: .06em; }
+.worldmap-teaches { font-family: var(--cjk); font-size: .85rem; color: var(--violet); }
+.worldmap-progress { font-size: .66rem; color: var(--text-mute); }
+
+/* ---------- puzzle & dojo ---------- */
+.puzzle-box, .drill-box {
+  width: min(46rem, 100%);
+  display: grid; gap: .5rem;
+  padding: 1rem;
+  background: var(--panel); border: var(--border); box-shadow: var(--shadow);
+}
+.puzzle-prompt { font-family: var(--cjk); color: var(--text-dim); font-size: .85rem; }
+.puzzle-pips { display: flex; gap: .35rem; }
+.pip { width: .8rem; height: .8rem; background: var(--ink-3); border: 1px solid var(--edge); }
+.pip.is-on { background: var(--gold); border-color: var(--gold); }
+.puzzle-actions { display: flex; justify-content: flex-end; }
+
+.drill-head { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; }
+.drill-head h2 { margin: 0; flex: 1; }
+.drill-meters { display: flex; gap: .8rem; align-items: baseline; font-size: .78rem; }
+.drill-score { font-size: 1.4rem; color: var(--gold); }
+.drill-progress { color: var(--text-dim); }
+.drill-streak { color: var(--jade); }
+
+/* ---------- responsive ---------- */
+@media (max-width: 720px) {
+  body { font-size: 14px; }
+  .hud { grid-template-columns: 1fr auto; }
+  .hud-right { grid-column: 1 / -1; justify-content: space-between; }
+  .rune-card { grid-template-columns: 1fr; text-align: center; }
+  .rune-card-glyph { font-size: 4rem; }
+  .rune-card-facts, .rune-detail dl { grid-template-columns: 1fr; }
+  .rune-detail { grid-template-columns: 1fr; justify-items: center; }
+  .dialog-box { grid-template-columns: 1fr; }
+  .dialog-portrait { display: none; }
+  .kbd-latin { font-size: .5rem; }
+  .kbd-glyph { font-size: .8rem; }
+  .chart-table { font-size: .7rem; }
+  .chart-table th:nth-child(5), .chart-table td:nth-child(5) { display: none; }
+}
+
+@media (pointer: coarse) {
+  .touch-controls {
+    display: flex; justify-content: space-between; align-items: center;
+    width: min(72rem, 100%); gap: 1rem; padding: .5rem;
+  }
+  .dpad { display: grid; grid-template-columns: repeat(3, 3rem); grid-template-rows: repeat(3, 3rem); }
+  .dpad-btn {
+    background: var(--panel); border: var(--border); color: var(--text);
+    font-size: 1rem; cursor: pointer;
+  }
+  .dpad-btn.is-down { background: var(--edge-2); }
+  .dpad-up { grid-area: 1 / 2; }
+  .dpad-left { grid-area: 2 / 1; }
+  .dpad-right { grid-area: 2 / 3; }
+  .dpad-down { grid-area: 3 / 2; }
+  .touch-actions { display: grid; gap: .4rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}
+
+/* ---------- controls reference ---------- */
+.controls-list { display: grid; grid-template-columns: auto 1fr; gap: .35rem .9rem; margin: 1rem 0; }
+.controls-list dt { text-align: right; }
+.controls-list dd { margin: 0; font-size: .82rem; color: var(--text-dim); }
+.setting-note { font-size: .72rem; margin-top: .8rem; }
+
+/* keycap strip on the world map: a zone IS a keyboard column */
+.worldmap-keys { display: flex; flex-wrap: wrap; gap: .2rem; margin: .25rem 0; }
+.keycap {
+  display: grid; place-items: center; gap: 0;
+  min-width: 1.5rem; padding: .12rem .18rem;
+  background: var(--panel-2); border: 1px solid var(--edge);
+}
+.keycap-key { font-size: .5rem; color: var(--text-mute); line-height: 1; }
+.keycap-glyph { font-family: var(--cjk); font-size: .8rem; color: var(--gold); line-height: 1.1; }
+.worldmap-zone.is-locked .keycap-glyph { color: var(--text-mute); }
+.rune-card-example { font-family: var(--cjk); font-size: .85rem; color: var(--jade); }
